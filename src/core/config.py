@@ -128,6 +128,10 @@ def _float(name: str, default: float) -> float:
     return parsed
 
 
+def transport_enabled() -> bool:
+    return _bool(os.getenv("TRANSPORT_ENABLED"), False)
+
+
 def _csv(value: str | None, default: tuple[str, ...]) -> tuple[str, ...]:
     if value is None or value.strip() == "":
         return default

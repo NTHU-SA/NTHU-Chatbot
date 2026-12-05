@@ -12,6 +12,7 @@ from linebot.v3.messaging import (
 )
 
 from src.app.handlers.command_handler import command_handler
+from src.core.config import transport_enabled
 from src.utils import announcecrawler, nthuapi
 from templates.messages.bus_message import (
     bus_menu_bubble,
@@ -64,7 +65,7 @@ def _day_kind(moment: datetime) -> str:
 
 
 async def _day_bounds(
-    stop_name: str, direction: str, moment: datetime
+    stop_name: str, direction: str, moment: datetime, *, route: str = "all"
 ) -> tuple[str | None, str | None] | None:
     """當日首末班到站時間；查不到時回 `None`。
 
@@ -83,7 +84,7 @@ async def _day_bounds(
             params={
                 "day": _day_kind(moment),
                 "limit": 200,
-                "route": "all",
+                "route": route,
                 "direction": direction,
                 "stop": stop_name,
             },
@@ -104,12 +105,13 @@ async def _day_bounds(
 
 
 @command_handler.add_default_menu()
-def bus_menu(event):
-    """五個選項收在一張卡裡，不必左右滑。"""
+def bus_menu(event, *, expanded: bool | None = None):
+    if expanded is None:
+        expanded = transport_enabled()
     return [
         FlexMessage(
             alt_text="公車：動態查詢、最新資訊、路線圖",
-            contents=FlexContainer.from_dict(bus_menu_bubble()),
+            contents=FlexContainer.from_dict(bus_menu_bubble(expanded=expanded)),
         )
     ]
 
