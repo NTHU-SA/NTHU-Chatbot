@@ -15,7 +15,7 @@ from linebot.v3.messaging import FlexContainer, FlexMessage  # noqa: E402
 
 from src.app.handlers.command_handler import command_handler  # noqa: E402
 from src.modules import dining  # noqa: E402
-from src.modules.bus import bus  # noqa: E402
+from src.modules.bus import bus, transport  # noqa: E402
 from src.modules.library import library  # noqa: E402
 from src.utils import announcecrawler  # noqa: E402
 from templates.messages import help_message, open_web_chat, system_message  # noqa: E402
@@ -80,6 +80,46 @@ async def build_samples() -> list[dict]:
         "五個選項收在一張卡，不必左右滑；最後一項會跳出 LINE。",
         bus.bus_menu(SimpleNamespace(params={})),
     )
+    with patch.object(transport, "transport_enabled", return_value=True):
+        add(
+            "transport-entry",
+            "交通資訊入口",
+            "從既有公車選單進入四項交通查詢。",
+            bus.bus_menu(SimpleNamespace(params={}), expanded=True),
+        )
+        for lang in ("zh", "en"):
+            add(
+                f"transport-{lang}",
+                "交通資訊" if lang == "zh" else "Transport",
+                "繁中與英文選單及語言切換。",
+                await command_handler.process_message(f"@公車/交通 lang={lang}", "preview"),
+            )
+        with patch.object(
+            transport.tdx,
+            "bikes",
+            new=AsyncMock(
+                return_value=(
+                    [{"StationUID": "preview", "StationName": {"Zh_tw": "清華大學(北校門)"}}],
+                    [
+                        {
+                            "StationUID": "preview",
+                            "ServiceStatus": 1,
+                            "AvailableRentBikes": 0,
+                            "AvailableReturnBikes": 8,
+                            "UpdateTime": datetime.now(transport.TZ).isoformat(),
+                        }
+                    ],
+                )
+            ),
+        ):
+            add(
+                "transport-bike",
+                "YouBike",
+                "示範無車可借時，卡片仍顯示可還車位。",
+                await command_handler.process_message(
+                    "@公車/交通YouBike lang=en stop=north", "preview"
+                ),
+            )
     add(
         "bus-none",
         "公車 · 沒有車的三種情況",

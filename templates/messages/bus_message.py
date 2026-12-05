@@ -488,14 +488,15 @@ def _menu_button(action: dict, *, primary: bool = False, external: bool = False)
     }
 
 
-def bus_menu_bubble() -> dict:
-    """五個選項收成一張卡，取代四張要滑的輪播。"""
+def bus_menu_bubble(*, expanded: bool = False) -> dict:
     options = [
         ("動態查詢", "@公車/動態公車查詢"),
         ("最新資訊", "@公車/最新公車資訊公告"),
         ("校本部路線圖", "@公車/校本部公車"),
         ("南大專車", "@公車/南大專車"),
     ]
+    if expanded:
+        options.insert(0, ("交通資訊 · Transport", "@公車/交通"))
     contents = [
         _menu_button(
             {"type": "postback", "label": label, "data": data, "displayText": label},
