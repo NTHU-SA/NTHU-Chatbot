@@ -67,3 +67,15 @@ uv run python -m scripts.rich_menu
 
 需要該環境的 `LINE_CHANNEL_ACCESS_TOKEN` 與 `LIFF_ID`（環境變數或 `.env`）。
 **這會取代現有選單**，執行前確認 `data/richmenu/menu-main.png`、`data/richmenu/menu-more.png` 都正確。
+
+## LINE 交通資訊
+
+`TRANSPORT_ENABLED` 預設為 `false`。在 staging 設為 `true` 後，
+以 Cloud Run Secret Manager 注入 `TDX_CLIENT_ID` 與 `TDX_CLIENT_SECRET`。
+prod 使用獨立的 TDX key 與 Secret。Cloud Build 只更新映像，兩個服務的設定各自維護。
+
+TDX 請求逾時上限為 5 秒（含取 token，各 HTTP 階段上限 3 秒）。
+後端在記憶體保存有效的 token 及一小時的 YouBike 站位資料。
+每次查詢都重新取到站及車位，來源時間超過五分鐘或缺漏時顯示無即時資料。
+若 TDX 未設定、暫時無法連線或已達額度，LINE 卡片仍提供官方連結。
+發布前逐項確認[交通資訊發布檢查](campus-api.md#發布檢查)。
