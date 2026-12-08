@@ -396,6 +396,39 @@ def test_menu_fits_five_options_on_one_card_without_scrolling():
     assert buttons[-1]["action"]["type"] == "uri"
 
 
+def test_unified_menu_and_direction_flow_are_bilingual():
+    bubble = bus_menu_bubble(expanded=True, lang="en")
+    buttons = [item for item in bubble["body"]["contents"] if item["type"] == "button"]
+    labels = [button["action"]["label"] for button in buttons]
+    assert labels[:4] == [
+        "Campus shuttle",
+        "Shuttle notices",
+        "Main campus routes",
+        "Nanda shuttle map",
+    ]
+    assert "Hsinchu city buses" in labels and "Howtai coach 2011" in labels
+    assert all("lang=en" in button["action"]["data"] for button in buttons)
+    assert bubble["footer"]["contents"][0]["action"]["data"] == "@公車/語言 lang=zh"
+
+    prompt = direction_prompt("en")
+    assert "Choose a campus shuttle direction" in prompt
+    assert "Red line" in prompt and "Blue line · Nanda shuttle" in prompt
+
+
+def test_arrival_cards_translate_fixed_ui_copy_but_keep_source_notes():
+    card = cards([arrival(description="週五停駛")])[0]
+    card_en = bus_arrival_carousel(
+        [arrival(description="週五停駛")], "綜二館", "Uphill", NOON, lang="en"
+    )["contents"][0]
+    rows = body_text(card_en)
+    assert card["header"]["contents"][0]["text"] == CARD_ROUTE_LABEL["red"]
+    assert card_en["header"]["contents"][0]["text"] == "Red line"
+    assert rows[0] == "Arrives at 12:10"
+    assert any("In 10 min" in row and "Mid-size shuttle" in row for row in rows)
+    assert any("General Building II" in row or "Departs" in row for row in rows)
+    assert "週五停駛" in rows
+
+
 def test_direction_prompt_names_all_three_lines_in_plain_text():
     prompt = direction_prompt()
     for key in ("red", "green", "blue"):
@@ -427,6 +460,15 @@ def test_direction_actions_live_only_in_the_quick_reply():
         "@公車/選擇站點 direction=up",
         "@公車/選擇站點 direction=down",
     ]
+
+
+def test_english_direction_actions_preserve_language_and_filters():
+    message = bus.select_route(
+        SimpleNamespace(params={"lang": "en", "route": "main", "day": "weekend"})
+    )[0]
+    actions = [item.action for item in message.quick_reply.items]
+    assert actions[0].label == "⬆️ Uphill · TSMC/Nanda"
+    assert actions[0].data == ("@公車/選擇站點 direction=up route=main day=weekend lang=en")
 
 
 def test_direction_quick_replies_name_where_each_one_goes():

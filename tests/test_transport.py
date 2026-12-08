@@ -6,7 +6,7 @@ import pytest
 
 from src.app.handlers.command_handler import command_handler
 from src.infrastructure.transport.tdx import TdxClient, TransportUnavailable
-from src.modules.bus import transport
+from src.modules.bus import bus, transport
 
 NOW = datetime(2026, 12, 6, 13, 0, tzinfo=UTC)
 
@@ -25,12 +25,22 @@ async def command(text):
 
 async def test_menu_registers_normal_command_and_preserves_language(monkeypatch):
     menu, _ = await command("@公車")
-    assert menu["contents"]["body"]["contents"][0]["action"]["data"] == "@公車/交通"
+    assert menu["contents"]["body"]["contents"][0]["action"]["data"] == "@公車/動態公車查詢"
     menu, content = await command("@公車/transport")
-    assert menu["altText"] == "Transport"
+    assert menu["altText"] == "Transport and shuttle menu"
     assert "Campus shuttle" in content
+    assert "Hsinchu city buses" in content
     assert "lang=en" in content
     assert "繁體中文" in content
+    actions = [
+        item["action"]
+        for item in (
+            *menu["contents"]["body"]["contents"],
+            *menu["contents"]["footer"]["contents"],
+        )
+        if "action" in item
+    ]
+    assert all(len(action["label"]) <= 20 for action in actions)
     monkeypatch.setenv("TRANSPORT_ENABLED", "false")
     _, content = await command("@公車")
     assert "@公車/交通" not in content
@@ -46,11 +56,17 @@ async def test_city_stop_route_direction_and_current_status(monkeypatch):
         {"RouteName": {"Zh_tw": "83"}, "Direction": 0, "StopStatus": 1, "UpdateTime": fresh},
         {"RouteName": {"Zh_tw": "83"}, "Direction": 1, "StopStatus": 3, "UpdateTime": fresh},
     ]
-    _, content = await command("@公車/交通市公車 lang=en stop=nanda route=83 direction=1")
+    message, content = await command("@公車/交通市公車 lang=en stop=nanda route=83 direction=1")
     assert "Last bus has passed" in content
     assert "Not departed" not in content
     assert "Switch direction" in content
     assert "route=83 direction=all" in content
+    assert message["contents"]["type"] == "bubble"
+    card = message["contents"]
+    assert card["header"]["contents"][0]["text"] == "83"
+    assert card["body"]["contents"][0]["text"] == "Last bus has passed"
+    assert card["body"]["contents"][0]["size"] == "xxl"
+    assert "footer" not in card
     tdx.bus_arrivals.assert_awaited_once_with("city", "83", ("清大南大校區",))
 
 
@@ -91,6 +107,38 @@ async def test_coach_falls_back_to_official_stops_and_tickets(monkeypatch):
     assert "https://www.howtai.com.tw/en/price" in content
 
 
+async def test_tdx_routes_share_bus_card_language_and_controls(monkeypatch):
+    fresh = datetime.now(UTC).isoformat()
+    monkeypatch.setattr(
+        transport.tdx,
+        "bus_arrivals",
+        AsyncMock(
+            return_value=[
+                {
+                    "RouteName": {"Zh_tw": "83"},
+                    "Direction": 0,
+                    "StopStatus": 0,
+                    "EstimateTime": 120,
+                    "SrcUpdateTime": fresh,
+                }
+            ]
+        ),
+    )
+    message, content = await command("@公車/交通市公車 lang=en stop=nanda route=83")
+    assert content.count("83") >= 2
+    card = message["contents"]
+    assert card["body"]["contents"][0]["text"] == "About 2 min"
+    assert card["body"]["contents"][0]["size"] == "xxl"
+    assert card["body"]["contents"][1]["text"] == "Live estimate"
+    assert "Nanda Campus · Outbound" in str(card)
+    assert [item["action"]["label"] for item in message["quickReply"]["items"]][:3] == [
+        "Refresh",
+        "Switch direction",
+        "Choose route",
+    ]
+    assert all(len(item["action"]["label"]) <= 20 for item in message["quickReply"]["items"])
+
+
 async def test_bike_station_join_zero_counts_and_missing_data(monkeypatch):
     fresh = datetime.now(UTC).isoformat()
     monkeypatch.setattr(
@@ -115,8 +163,17 @@ async def test_bike_station_join_zero_counts_and_missing_data(monkeypatch):
             )
         ),
     )
-    _, result = await command("@公車/交通YouBike lang=en stop=all")
-    assert "0 bikes · 5 docks" in result
+    message, result = await command("@公車/交通YouBike lang=en stop=all")
+    cards = message["contents"]["contents"]
+    assert message["contents"]["type"] == "carousel"
+    assert len(cards) == 3
+    assert [card["header"]["contents"][0]["text"] for card in cards] == [
+        "NTHU North Gate",
+        "NTHU Delta Building",
+        "NTHU Nanda Campus",
+    ]
+    assert "0" in str(cards[0]) and "5" in str(cards[0])
+    assert "bikes" in str(cards[0]) and "docks" in str(cards[0])
     assert "Station out of service" in result
     assert "No live availability" in result
     assert "Station map" in result
@@ -138,12 +195,15 @@ async def test_campus_timetable_uses_nthu_api_and_translates_line(monkeypatch):
             }
         ]
     )
-    monkeypatch.setattr(transport.nthuapi, "get", fetch)
-    _, content = await command("@公車/交通校車 lang=en route=main stop=north day=weekend")
-    assert "Weekend timetable" in content
+    monkeypatch.setattr(bus.nthuapi, "get", fetch)
+    messages = await command_handler.process_message(
+        "@公車/交通校車 lang=en route=main stop=north day=weekend", "test"
+    )
+    content = str([message.to_dict() for message in messages])
+    assert "Weekend" in content
     assert "Red line" in content
     assert "07:30" in content
-    assert "direction=down" in content
+    assert "Change direction" in content
     fetch.assert_awaited_once_with(
         "/buses/schedule",
         params={
@@ -154,7 +214,7 @@ async def test_campus_timetable_uses_nthu_api_and_translates_line(monkeypatch):
             "limit": 30,
             "details": True,
         },
-        cache=True,
+        cache=False,
     )
 
 

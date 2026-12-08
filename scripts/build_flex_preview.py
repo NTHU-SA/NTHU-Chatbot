@@ -114,10 +114,44 @@ async def build_samples() -> list[dict]:
         ):
             add(
                 "transport-bike",
-                "YouBike",
-                "示範無車可借時，卡片仍顯示可還車位。",
+                "YouBike 三站",
+                "北校門、台達館、南大校區各一張卡，可左右切換；零量仍明確顯示。",
                 await command_handler.process_message(
-                    "@公車/交通YouBike lang=en stop=north", "preview"
+                    "@公車/交通YouBike lang=en stop=all", "preview"
+                ),
+            )
+        transport_now = datetime(2026, 12, 8, 12, 0, tzinfo=transport.TZ)
+        with (
+            patch.object(
+                transport.tdx,
+                "bus_arrivals",
+                new=AsyncMock(
+                    return_value=[
+                        {
+                            "RouteName": {"Zh_tw": "83", "En": "83"},
+                            "Direction": 0,
+                            "StopStatus": 0,
+                            "EstimateTime": 180,
+                            "SrcUpdateTime": transport_now.isoformat(),
+                        },
+                        {
+                            "RouteName": {"Zh_tw": "72", "En": "72"},
+                            "Direction": 0,
+                            "StopStatus": 1,
+                            "SrcUpdateTime": transport_now.isoformat(),
+                        },
+                    ]
+                ),
+            ),
+            patch.object(transport, "datetime") as clock,
+        ):
+            clock.now.return_value = transport_now
+            add(
+                "transport-city",
+                "新竹市公車 · TDX",
+                "沿用校車的路線 header、大字到站值、次要資料與 Quick Reply 控制。",
+                await command_handler.process_message(
+                    "@公車/交通市公車 lang=en stop=nanda direction=0", "preview"
                 ),
             )
     add(

@@ -19,7 +19,10 @@ from templates.messages.bus_message import (
     bus_reply,
     direction_bubble,
     direction_prompt,
+    message_language,
     runs_today,
+    short_stop,
+    tr,
 )
 
 STATIC_URL = "https://data.nthusa.tw"
@@ -28,6 +31,7 @@ STATIC_URL = "https://data.nthusa.tw"
 API_FETCH_LIMIT = 30
 TZ = timezone(timedelta(hours=8))
 DIRECTION_NAMES = {"up": "上山", "down": "下山", "all": "雙向"}
+DIRECTION_NAMES_EN = {"up": "Uphill", "down": "Downhill", "all": "All directions"}
 DAY_NAMES = {"current": "即時", "weekday": "平日", "weekend": "假日"}
 
 
@@ -108,12 +112,18 @@ async def _day_bounds(
 def bus_menu(event, *, expanded: bool | None = None):
     if expanded is None:
         expanded = transport_enabled()
+    lang = message_language(event)
     return [
         FlexMessage(
-            alt_text="公車：動態查詢、最新資訊、路線圖",
-            contents=FlexContainer.from_dict(bus_menu_bubble(expanded=expanded)),
+            alt_text=tr(lang, "公車：動態查詢、最新資訊、路線圖", "Transport and shuttle menu"),
+            contents=FlexContainer.from_dict(bus_menu_bubble(expanded=expanded, lang=lang)),
         )
     ]
+
+
+@command_handler.add_command("語言")
+def change_language(event):
+    return bus_menu(event)
 
 
 @command_handler.add_command_with_menu(
@@ -128,30 +138,48 @@ def bus_menu(event, *, expanded: bool | None = None):
         )
     ],
 )
-def select_route(params):
+def select_route(event):
     """方向只是二選一，用泡泡加 Quick Reply 就夠，不開 Flex 卡。"""
+    lang = message_language(event)
+    preserved = "".join(
+        f" {key}={event.params[key]}"
+        for key in ("route", "day", "time", "limit")
+        if event.params.get(key)
+    )
     quick_reply = QuickReply(
         items=[
             QuickReplyItem(
                 action=PostbackAction(
-                    label="⬆️ 我要上山（台積館/南大校區）",
-                    data="@公車/選擇站點 direction=up",
-                    displayText="我要上山",
+                    label=tr(
+                        lang,
+                        "⬆️ 我要上山（台積館/南大校區）",
+                        "⬆️ Uphill · TSMC/Nanda",
+                    ),
+                    data="@公車/選擇站點 direction=up"
+                    + preserved
+                    + (" lang=en" if lang == "en" else ""),
+                    displayText=tr(lang, "我要上山", "Go uphill"),
                 )
             ),
             QuickReplyItem(
                 action=PostbackAction(
-                    label="⬇️ 我要下山（北校門/綜二）",
-                    data="@公車/選擇站點 direction=down",
-                    displayText="我要下山",
+                    label=tr(
+                        lang,
+                        "⬇️ 我要下山（北校門/綜二）",
+                        "⬇️ Downhill · North Gate/GB II",
+                    ),
+                    data="@公車/選擇站點 direction=down"
+                    + preserved
+                    + (" lang=en" if lang == "en" else ""),
+                    displayText=tr(lang, "我要下山", "Go downhill"),
                 )
             ),
         ]
     )
     return [
         FlexMessage(
-            alt_text=direction_prompt(),
-            contents=FlexContainer.from_dict(direction_bubble()),
+            alt_text=direction_prompt(lang),
+            contents=FlexContainer.from_dict(direction_bubble(lang)),
             quick_reply=quick_reply,
         )
     ]
@@ -162,18 +190,37 @@ async def select_stops(events):
     stops_data = await nthuapi.get("/buses/stops")
     params = events.params
     direction = params.get("direction", "up")
+    lang = message_language(events)
+    preserved = "".join(
+        f" {key}={params[key]}" for key in ("route", "day", "time", "limit") if params.get(key)
+    )
     if not stops_data:
-        return [TextMessage(text="😵‍💫 抱歉，目前無法取得站點資料，請稍後再試")]
+        return [
+            TextMessage(
+                text=tr(
+                    lang,
+                    "😵‍💫 抱歉，目前無法取得站點資料，請稍後再試",
+                    "😵‍💫 Stops are unavailable. Please try again later.",
+                )
+            )
+        ]
 
     quick_reply_items = []
     for stop in stops_data:
         stop_name = stop["name"]
+        label = short_stop(stop_name, lang)
         quick_reply_items.append(
             QuickReplyItem(
                 action=PostbackAction(
-                    label=stop_name[:20],
-                    displayText=f"查詢{stop_name}站點公車",
-                    data=f"@公車/查詢站點與方向 stop_name={stop_name} direction={direction}",
+                    label=label[:20],
+                    displayText=tr(
+                        lang,
+                        f"查詢{stop_name}站點公車",
+                        f"Check shuttle arrivals at {label}",
+                    ),
+                    data=f"@公車/查詢站點與方向 stop_name={stop_name} direction={direction}"
+                    + preserved
+                    + (" lang=en" if lang == "en" else ""),
                 )
             )
         )
@@ -181,21 +228,47 @@ async def select_stops(events):
     # 八個站做成卡片的話，手機上會同時出現八列的卡和八顆 Quick Reply，
     # 同一份清單出現兩次，所以只留較輕的 Quick Reply（LINE 電腦版也會顯示）。
     quick_reply = QuickReply(items=quick_reply_items)
-    return [TextMessage(text="請選擇你要搭乘的公車站點", quick_reply=quick_reply)]
+    return [
+        TextMessage(
+            text=tr(
+                lang,
+                "請選擇你要搭乘的公車站點",
+                "Choose the shuttle stop you are boarding from",
+            ),
+            quick_reply=quick_reply,
+        )
+    ]
 
 
 @command_handler.add_command("查詢站點與方向")  # 處理使用者選擇站點後的查詢
 async def query_stop_bus(event):
     """查詢指定站點的公車到站資訊"""
     params = event.params
+    lang = message_language(event)
     stop_name = params.get("stop_name")
     if not stop_name:
-        return [TextMessage(text="🤔 站點名稱錯誤，請重新選擇")]
+        return [
+            TextMessage(
+                text=tr(
+                    lang,
+                    "🤔 站點名稱錯誤，請重新選擇",
+                    "🤔 Invalid stop. Please choose again.",
+                )
+            )
+        ]
 
     try:
         limit = min(12, max(1, int(params.get("limit", params.get("limits", 5)))))
     except TypeError, ValueError:
-        return [TextMessage(text="班次數量必須是整數，請重新查詢")]
+        return [
+            TextMessage(
+                text=tr(
+                    lang,
+                    "班次數量必須是整數，請重新查詢",
+                    "The number of trips must be an integer. Please try again.",
+                )
+            )
+        ]
 
     query_params = {
         "day": params.get("day", "current"),
@@ -206,11 +279,31 @@ async def query_stop_bus(event):
         "details": True,
     }
     if query_params["route"] not in {"all", "main", "nanda"}:
-        return [TextMessage(text="未知的公車路線，請重新選擇")]
+        return [
+            TextMessage(
+                text=tr(lang, "未知的公車路線，請重新選擇", "Unknown route. Please choose again.")
+            )
+        ]
     if query_params["day"] not in DAY_NAMES:
-        return [TextMessage(text="未知的公車營運日，請重新選擇")]
+        return [
+            TextMessage(
+                text=tr(
+                    lang,
+                    "未知的公車營運日，請重新選擇",
+                    "Unknown service day. Please choose again.",
+                )
+            )
+        ]
     if query_params["direction"] not in DIRECTION_NAMES:
-        return [TextMessage(text="未知的公車方向，請重新選擇")]
+        return [
+            TextMessage(
+                text=tr(
+                    lang,
+                    "未知的公車方向，請重新選擇",
+                    "Unknown direction. Please choose again.",
+                )
+            )
+        ]
     if params.get("time"):
         query_params["time"] = params["time"]
     schedules = await nthuapi.get("/buses/schedule", params=query_params, cache=False)
@@ -219,15 +312,20 @@ async def query_stop_bus(event):
 
     now = datetime.now(TZ)
     direction = query_params["direction"]
-    direction_zh = DIRECTION_NAMES[direction]
+    direction_name = (DIRECTION_NAMES_EN if lang == "en" else DIRECTION_NAMES)[direction]
     # 指定平日／假日時，「現在幾點」與「今天星期幾」都不是判斷依據
     today_only = query_params["day"] == "current"
     first_time = last_time = tomorrow_first = None
     hours_known = True
     if today_only:
         today_bounds, tomorrow_bounds = await asyncio.gather(
-            _day_bounds(stop_name, direction, now),
-            _day_bounds(stop_name, direction, now + timedelta(days=1)),
+            _day_bounds(stop_name, direction, now, route=query_params["route"]),
+            _day_bounds(
+                stop_name,
+                direction,
+                now + timedelta(days=1),
+                route=query_params["route"],
+            ),
         )
         hours_known = today_bounds is not None
         if today_bounds:
@@ -243,7 +341,7 @@ async def query_stop_bus(event):
     container = bus_reply(
         bus_stop_info,
         stop_name,
-        direction_zh,
+        direction_name,
         direction=direction,
         first_time=first_time,
         last_time=last_time,
@@ -252,12 +350,24 @@ async def query_stop_bus(event):
         today_only=today_only,
         hours_known=hours_known,
         now=now,
+        lang=lang,
     )
 
-    day_zh = DAY_NAMES[query_params["day"]]
-    info_message = (
-        f"🚌 【{stop_name}】{day_zh}{direction_zh}公車資訊\n"
-        f"更新時間：{now.strftime('%Y-%m-%d %H:%M:%S')}"
+    day_name = (
+        {
+            "current": "Live",
+            "weekday": "Weekday",
+            "weekend": "Weekend",
+        }[query_params["day"]]
+        if lang == "en"
+        else DAY_NAMES[query_params["day"]]
+    )
+    info_message = tr(
+        lang,
+        f"🚌 【{stop_name}】{day_name}{direction_name}公車資訊\n"
+        f"更新時間：{now.strftime('%Y-%m-%d %H:%M:%S')}",
+        f"🚌 {short_stop(stop_name, lang)} · {day_name} · {direction_name}\n"
+        f"Updated: {now.strftime('%Y-%m-%d %H:%M:%S')} (Taiwan time)",
     )
 
     flex_message = FlexMessage(
@@ -267,30 +377,32 @@ async def query_stop_bus(event):
             items=[
                 QuickReplyItem(
                     action=PostbackAction(
-                        label="🔁 重新整理",
+                        label=tr(lang, "🔁 重新整理", "🔁 Refresh"),
                         data=refresh_data,
-                        displayText="重新整理動態公車查詢",
+                        displayText=tr(lang, "重新整理動態公車查詢", "Refresh shuttle arrivals"),
                     )
                 ),
                 QuickReplyItem(
                     action=PostbackAction(
-                        label="🚍 重新選擇路線",
-                        data="@公車/動態公車查詢",
-                        displayText="重新選擇路線",
+                        label=tr(lang, "🚍 重新選擇方向", "🚍 Change direction"),
+                        data="@公車/動態公車查詢" + (" lang=en" if lang == "en" else ""),
+                        displayText=tr(lang, "重新選擇方向", "Change direction"),
                     )
                 ),
                 QuickReplyItem(
                     action=PostbackAction(
-                        label="🚏 重新選擇站點",
-                        data="@公車/選擇站點 direction=" + direction,
-                        displayText="重新選擇站點",
+                        label=tr(lang, "🚏 重新選擇站點", "🚏 Change stop"),
+                        data="@公車/選擇站點 direction="
+                        + direction
+                        + (" lang=en" if lang == "en" else ""),
+                        displayText=tr(lang, "重新選擇站點", "Change stop"),
                     )
                 ),
                 QuickReplyItem(
                     action=PostbackAction(
-                        label="🚍 回到選單",
-                        data="@公車",
-                        displayText="回到選單",
+                        label=tr(lang, "🚍 回到選單", "🚍 Main menu"),
+                        data="@公車/語言 lang=" + lang,
+                        displayText=tr(lang, "回到選單", "Main menu"),
                     )
                 ),
             ]
