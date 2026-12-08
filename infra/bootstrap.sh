@@ -57,6 +57,15 @@ REASONING_SUMMARY="${REASONING_SUMMARY:-true}"
 WEB_SEARCH_ENABLED="${WEB_SEARCH_ENABLED:-false}"
 ACCOUNT_REUSE_DELAY_SECONDS="${ACCOUNT_REUSE_DELAY_SECONDS:-600}"
 TRANSPORT_ENABLED="${TRANSPORT_ENABLED:-false}"
+TRANSPORT_ENABLED="$(
+  printf '%s' "$TRANSPORT_ENABLED" \
+    | tr '[:upper:]' '[:lower:]' \
+    | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
+)"
+case "$TRANSPORT_ENABLED" in
+  1 | true | yes | on) TRANSPORT_ENABLED=true ;;
+  *) TRANSPORT_ENABLED=false ;;
+esac
 PYTHON="${PYTHON:-python}"
 SECRET_OPENAI="openai-api-key${SECRET_SUFFIX}"
 SECRET_LINE_SECRET="line-channel-secret${SECRET_SUFFIX}"
