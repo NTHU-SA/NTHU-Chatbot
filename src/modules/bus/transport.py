@@ -12,8 +12,8 @@ from src.infrastructure.transport.tdx import TdxClient, TransportUnavailable, so
 from src.modules.bus.bus import TZ, bus_menu, query_stop_bus, select_route
 from templates.messages.bus_message import message_language, tr
 from templates.messages.transport_message import (
-    arrival_message,
     availability_message,
+    comparison,
     postback,
     transport_card,
     website,
@@ -58,8 +58,8 @@ BIKE_STOPS = {
 STATUS = {
     1: ("尚未發車", "Not departed"),
     2: ("本站不停靠", "Does not stop here"),
-    3: ("末班車已過", "Last bus has passed"),
-    4: ("今日未營運", "No service today"),
+    3: ("末班已過", "Last bus has passed"),
+    4: ("今日停駛", "No service today"),
 }
 
 
@@ -81,7 +81,7 @@ def back(lang: str, view: str = "", **params) -> dict:
 
 
 def refresh(lang: str, view: str, **params) -> dict:
-    return action(lang, tr(lang, "重新整理", "Refresh"), view, **params)
+    return action(lang, tr(lang, "更新", "Refresh"), view, **params)
 
 
 def unavailable(lang: str) -> str:
@@ -178,11 +178,15 @@ def bus_view(row: dict, lang: str, kind: str, now: datetime) -> dict:
         else {0: ("去程", "Outbound"), 1: ("返程", "Inbound"), 2: ("路線循環", "Loop")}
     )
     heading = tr(lang, *directions.get(direction, ("方向未提供", "Direction unavailable")))
+    destination = row.get("DestinationStopName") or {}
+    if isinstance(destination, dict):
+        name = destination.get("En" if lang == "en" else "Zh_tw") or destination.get("Zh_tw")
+        if name:
+            heading = tr(lang, f"往{name}", f"To {name}")
     stamp = source_time(row, now)
     status = row.get("StopStatus")
     seconds = row.get("EstimateTime")
     primary = tr(lang, "無即時資訊", "No live estimate")
-    secondary = tr(lang, "TDX 車輛狀態", "TDX service status")
     sort_key = float("inf")
     if stamp and status == 0 and type(seconds) is int and seconds >= 0:
         remaining = seconds - max(0, (now - stamp).total_seconds())
@@ -193,25 +197,19 @@ def bus_view(row: dict, lang: str, kind: str, now: datetime) -> dict:
                 if remaining < 60
                 else tr(
                     lang,
-                    f"約 {ceil(remaining / 60)} 分鐘",
-                    f"About {ceil(remaining / 60)} min",
+                    f"約 {ceil(remaining / 60)} 分",
+                    f"{ceil(remaining / 60)} min",
                 )
             )
-            secondary = tr(lang, "即時預估", "Live estimate")
     elif stamp and status in STATUS:
         primary = tr(lang, *STATUS[status])
-    detail = (
-        tr(lang, f"TDX 更新於 {stamp.strftime('%H:%M')}", f"TDX updated {stamp.strftime('%H:%M')}")
-        if stamp
-        else tr(lang, "此筆 TDX 資料已過期或缺少時間", "TDX data is stale or has no timestamp")
-    )
     return {
-        "key": f"{route_name}:{direction}",
+        "key": (row.get("SubRouteUID") or route_name, direction),
         "title": route_name,
         "heading": heading,
         "primary": primary,
-        "secondary": secondary,
-        "details": [detail],
+        "stamp": stamp,
+        "has_status": stamp is not None and status in STATUS,
         "sort_key": sort_key,
     }
 
@@ -221,171 +219,201 @@ def bus_row(row: dict, lang: str, kind: str, now: datetime) -> tuple[str, str, f
     return f"{view['title']} · {view['heading']}", view["primary"], view["sort_key"]
 
 
-async def external_bus(event, kind: str):
+def best_view(views):
+    return min(
+        views,
+        key=lambda v: (
+            v["sort_key"],
+            not v["has_status"],
+            not bool(v["stamp"]),
+        ),
+        default=None,
+    )
+
+
+def updated(stamps, lang):
+    stamps = [stamp for stamp in stamps if stamp]
+    if not stamps:
+        return "TDX"
+    time = min(stamps).astimezone(TZ).strftime("%H:%M")
+    return tr(lang, f"{time} 更新 · TDX", f"Updated {time} · TDX")
+
+
+@command_handler.add_command("交通市公車")
+async def city_view(event):
     lang = language(event)
     if not transport_enabled():
         return disabled(lang)
-    is_coach = kind == "coach"
-    stops = COACH_STOPS if is_coach else CITY_STOPS
-    view = "客運" if is_coach else "市公車"
-    title = (
-        tr(lang, "豪泰客運 2011", "Howtai coach 2011")
-        if is_coach
-        else tr(lang, "新竹市公車", "Hsinchu city buses")
-    )
-    official = website(
-        tr(
-            lang,
-            "官方乘車與班表" if is_coach else "官方公車動態",
-            "Official times" if is_coach else "Official tracker",
-        ),
-        (
-            ("https://www.howtai.com.tw/en/station" if lang == "en" else COACH_SITE)
-            if is_coach
-            else CITY_SITE
-        ),
-    )
-    links = [
-        official,
-        *(
-            [
-                website(
-                    tr(lang, "票價與購票資訊", "Fares and payment"),
-                    tr(
-                        lang,
-                        "https://www.howtai.com.tw/price",
-                        "https://www.howtai.com.tw/en/price",
-                    ),
-                )
-            ]
-            if is_coach
-            else []
-        ),
-    ]
+    title = tr(lang, "新竹市公車", "Hsinchu City Bus")
+    view = "市公車"
+    tracker = website(tr(lang, "官方動態", "Official tracker"), CITY_SITE)
     stop = event.params.get("stop")
-    if stop not in stops:
+    if stop not in CITY_STOPS:
         return transport_card(
             title,
             choices=[
-                action(lang, tr(lang, names[0], en), view, stop=key)
-                for key, (names, en) in stops.items()
+                action(lang, tr(lang, names[0], en), view, stop=k)
+                for k, (names, en) in CITY_STOPS.items()
             ],
-            note=(
-                tr(lang, "臺北轉運站 ↔ 新竹轉運站", "Taipei Bus Station ↔ Hsinchu Bus Station")
-                if is_coach
-                else ""
-            ),
-            actions=[*links, back(lang)],
+            actions=[tracker, back(lang)],
         )
-
-    names, en = stops[stop]
-    stop_label = tr(lang, names[0], en)
-    title = f"{title} · {stop_label}"
+    names, en = CITY_STOPS[stop]
+    title = tr(lang, names[0], en)
+    direction = event.params.get("direction", "all")
     route = event.params.get("route", "")
-    if not is_coach and route and not re.fullmatch(r"[0-9A-Za-zÀ-ž\u3400-\u9fff-]{1,15}", route):
+    if direction not in {"0", "1", "all"} or (
+        route and not re.fullmatch(r"[0-9A-Za-zÀ-ž\u3400-\u9fff-]{1,15}", route)
+    ):
         return transport_card(
             title,
-            note=tr(lang, "路線格式有誤。", "Invalid route number."),
+            note=tr(lang, "路線或方向有誤。", "Invalid route or direction."),
             actions=[back(lang, view)],
         )
-    if not is_coach and not route and event.params.get("choose") == "1":
-        priority = {
-            "nanda": ("83", "72", "73"),
-            "north": ("83",),
-            "nthu": ("1", "2"),
-            "station": ("83", "72", "73"),
-        }
-        return transport_card(
-            title,
-            choices=[
-                action(lang, tr(lang, "所有路線", "All routes"), view, stop=stop),
-                *[action(lang, number, view, stop=stop, route=number) for number in priority[stop]],
-            ],
-            actions=[back(lang, view, stop=stop)],
-        )
-    direction = event.params.get("direction", "1" if is_coach else "all")
-    if direction not in {"0", "1", "all"}:
-        direction = "all"
-    next_direction = {"all": "0", "0": "1", "1": "all"}[direction]
-    if is_coach and direction == "1":
-        next_direction = "0"
-    params = {"stop": stop, "route": route if not is_coach else "", "direction": direction}
+    params = dict(stop=stop, route=route, direction=direction)
     controls = [
         refresh(lang, view, **params),
         action(
             lang,
             tr(lang, "切換方向", "Switch direction"),
             view,
-            **(params | {"direction": next_direction}),
+            **(params | {"direction": {"all": "0", "0": "1", "1": "all"}[direction]}),
         ),
+        action(
+            lang,
+            tr(lang, "選擇路線", "Choose route"),
+            view,
+            stop=stop,
+            direction=direction,
+            choose="1",
+        ),
+        tracker,
+        back(lang, view),
     ]
-    if not is_coach:
-        controls.append(
-            action(lang, tr(lang, "選擇路線", "Choose route"), view, stop=stop, choose="1")
-        )
-    controls.extend([*links, back(lang, view)])
-    heading = {
-        "all": ("雙向", "All directions"),
-        "0": ("往新竹", "To Hsinchu") if is_coach else ("去程", "Outbound"),
-        "1": ("往臺北", "To Taipei") if is_coach else ("返程", "Inbound"),
-    }
-    title += f" · {tr(lang, *heading[direction])}"
-    if route and not is_coach:
-        title += f" · {route}"
-
     try:
-        data = await tdx.bus_arrivals(kind, route, names)
+        data = await tdx.bus_arrivals("city", route, names)
     except TransportUnavailable:
-        logger.info("Transport query={} outcome=unavailable", kind)
-        return arrival_message(
-            [],
-            alt_text=title,
-            actions=controls,
-            empty_title=title,
-            note=unavailable(lang),
-        )
-
-    if direction != "all":
-        data = [row for row in data if row.get("Direction") == int(direction)]
-    now = datetime.now(TZ)
+        return comparison(title, [], note=unavailable(lang), actions=controls)
     grouped = {}
-    for view_model in (bus_view(row, lang, kind, now) for row in data):
-        current = grouped.get(view_model["key"])
-        if current is None or view_model["sort_key"] < current["sort_key"]:
-            grouped[view_model["key"]] = view_model
-    items = sorted(grouped.values(), key=lambda item: (item["sort_key"], item["title"]))[:8]
-    for item in items:
-        item["subtitle"] = f"{stop_label} · {item.pop('heading')}"
-    logger.info("Transport query={} outcome={}", kind, "ok" if items else "empty")
-    return arrival_message(
-        items,
-        alt_text=title,
-        actions=controls,
-        empty_title=title,
-        note=(
-            tr(
-                lang,
-                "來源：交通部 TDX。到站時間為預估，請以現場為準。",
-                "Source: TDX. Arrival estimates may change.",
-            )
-            if items
-            else tr(
-                lang,
-                "此站與方向暫無即時資料。",
-                "No live data for this stop and direction.",
-            )
-        ),
+    now = datetime.now(TZ)
+    for row in data:
+        if direction != "all" and row.get("Direction") != int(direction):
+            continue
+        v = bus_view(row, lang, "city", now)
+        grouped.setdefault(v["key"], []).append(v)
+    views = sorted(
+        (best_view(rows) for rows in grouped.values()),
+        key=lambda v: (v["sort_key"], v["title"]),
     )
-
-
-@command_handler.add_command("交通市公車")
-async def city_view(event):
-    return await external_bus(event, "city")
+    if event.params.get("choose") == "1":
+        numbers = sorted({(r.get("RouteName") or {}).get("Zh_tw", "") for r in data} - {""})
+        # Keep well-known routes selectable even when the live feed is empty.
+        numbers = numbers or list(
+            {"north": ("83",), "nthu": ("1", "2")}.get(stop, ("83", "72", "73"))
+        )
+        raw_page = event.params.get("page", "1")
+        page = int(raw_page) if re.fullmatch("[1-9][0-9]{0,3}", raw_page) else 1
+        choices = [
+            action(lang, tr(lang, "所有路線", "All routes"), view, stop=stop, direction=direction)
+        ]
+        choices.extend(
+            action(lang, n, view, stop=stop, direction=direction, route=n)
+            for n in numbers[(page - 1) * 8 : page * 8]
+        )
+        if len(numbers) > page * 8:
+            choices.append(
+                action(
+                    lang,
+                    tr(lang, "下一頁", "Next page"),
+                    view,
+                    stop=stop,
+                    direction=direction,
+                    choose="1",
+                    page=page + 1,
+                )
+            )
+        return transport_card(
+            title, choices=choices, actions=[back(lang, view, stop=stop, direction=direction)]
+        )
+    note = (
+        updated((v["stamp"] for v in views[:8]), lang)
+        if views
+        else tr(lang, "此站與方向暫無即時資料。", "No live data for this stop and direction.")
+    )
+    if len(views) > 8:
+        note += tr(lang, " · 選擇路線可查看更多", " · Choose route for more")
+    logger.info("Transport query=city outcome={}", "ok" if views else "empty")
+    return comparison(
+        title,
+        [(v["title"], v["heading"], v["primary"]) for v in views[:8]],
+        widths=(2, 4, 3),
+        note=note,
+        actions=controls,
+    )
 
 
 @command_handler.add_command("交通客運")
 async def coach_view(event):
-    return await external_bus(event, "coach")
+    lang = language(event)
+    if not transport_enabled():
+        return disabled(lang)
+    direction = "0" if event.params.get("direction") in {"0", "hsinchu"} else "1"
+    other = "1" if direction == "0" else "0"
+    headings = {
+        "1": tr(lang, "往臺北轉運站", "To Taipei Bus Station"),
+        "0": tr(lang, "往新竹轉運站", "To Hsinchu Bus Station"),
+    }
+    actions = [
+        refresh(lang, "客運", direction=direction),
+        action(
+            lang,
+            tr(
+                lang, headings[other], "To Taipei Bus Stn" if other == "1" else "To Hsinchu Bus Stn"
+            ),
+            "客運",
+            direction=other,
+        ),
+        website(
+            tr(lang, "官方班表", "Official timetable"),
+            tr(lang, COACH_SITE, "https://www.howtai.com.tw/en/station"),
+        ),
+        website(
+            tr(lang, "票價", "Fares"),
+            tr(lang, "https://www.howtai.com.tw/price", "https://www.howtai.com.tw/en/price"),
+        ),
+        back(lang),
+    ]
+    stops = list(COACH_STOPS.values())
+    if direction == "1":
+        stops.reverse()
+    names = tuple(names[0] for names, _ in stops)
+    grouped = {}
+    failure = ""
+    try:
+        for row in await tdx.bus_arrivals("coach", "", names):
+            if row.get("Direction") == int(direction):
+                grouped.setdefault((row.get("StopName") or {}).get("Zh_tw"), []).append(row)
+    except TransportUnavailable:
+        failure = unavailable(lang)
+    now = datetime.now(TZ)
+    views = [
+        best_view(bus_view(row, lang, "coach", now) for row in grouped.get(name, []))
+        for name in names
+    ]
+    rows = [
+        (tr(lang, n[0], en), v["primary"] if v else tr(lang, "無即時資訊", "No live estimate"))
+        for (n, en), v in zip(stops, views, strict=True)
+    ]
+    logger.info(
+        "Transport query=coach outcome={}",
+        "unavailable" if failure else "ok" if any(views) else "empty",
+    )
+    return comparison(
+        tr(lang, "豪泰 2011 主線", "Howtai 2011 Main Line"),
+        rows,
+        heading=headings[direction],
+        note=failure or updated((v["stamp"] for v in views if v), lang),
+        actions=actions,
+    )
 
 
 @command_handler.add_command("交通YouBike")
@@ -394,33 +422,23 @@ async def bike_view(event):
     if not transport_enabled():
         return disabled(lang)
     stop = event.params.get("stop")
-    map_link = website(tr(lang, "站點地圖", "Station map"), BIKE_SITE)
-    if stop != "all" and stop not in BIKE_STOPS:
-        return transport_card(
-            "YouBike",
-            choices=[
-                action(lang, tr(lang, "全部清大站點", "All NTHU stations"), "YouBike", stop="all"),
-                *[
-                    action(lang, tr(lang, *label), "YouBike", stop=key)
-                    for key, label in BIKE_STOPS.items()
-                ],
-            ],
-            actions=[map_link, back(lang)],
-        )
-    return await bike_results(lang, stop)
+    return await bike_results(lang, stop if stop in BIKE_STOPS else "all")
 
 
 async def bike_results(lang: str, stop: str):
     actions = [
         refresh(lang, "YouBike", stop=stop),
         website(tr(lang, "站點地圖", "Station map"), BIKE_SITE),
-        back(lang, "YouBike"),
+        back(lang),
     ]
     try:
         stations, availability = await tdx.bikes()
     except TransportUnavailable:
         logger.info("Transport query=bike outcome=unavailable")
-        return transport_card("YouBike", note=unavailable(lang), actions=actions)
+        stations, availability = [], []
+        error = unavailable(lang)
+    else:
+        error = ""
 
     ids = {
         (row.get("StationName") or {})
@@ -433,6 +451,7 @@ async def bike_results(lang: str, stop: str):
     now = datetime.now(TZ)
     selected = BIKE_STOPS.values() if stop == "all" else [BIKE_STOPS[stop]]
     items = []
+    stamps = []
     live = False
     for zh, en in selected:
         row = counts.get(ids.get(zh), {})
@@ -441,7 +460,11 @@ async def bike_results(lang: str, stop: str):
             "status": "unavailable",
             "message": tr(lang, "無即時資訊", "No live availability"),
         }
-        if source_time(row, now):
+        stamp = source_time(row, now)
+        if row and not stamp and (row.get("UpdateTime") or row.get("SrcUpdateTime")):
+            item["message"] = tr(lang, "資料過期", "Stale data")
+        if stamp:
+            stamps.append(stamp)
             rent, slots = row.get("AvailableRentBikes"), row.get("AvailableReturnBikes")
             if row.get("ServiceStatus") in {0, 2}:
                 item |= {
@@ -459,7 +482,7 @@ async def bike_results(lang: str, stop: str):
     return availability_message(
         items,
         title="YouBike",
-        note=tr(lang, "來源：交通部 TDX。", "Source: TDX."),
+        note=error or updated(stamps, lang),
         actions=actions,
         lang=lang,
     )

@@ -1,3 +1,5 @@
+from src.core.locale import ui
+
 from .flex_theme import FLEX_THEME, bubble, inset, text
 
 
@@ -7,8 +9,8 @@ def library_space_bubble(spaces: list[dict]) -> dict:
             "type": "box",
             "layout": "horizontal",
             "contents": [
-                text("空間區域", color="muted", flex=3),
-                text("尚有空間", color="muted", align="end", flex=1),
+                text(ui("空間區域", "Space"), color="muted", flex=3),
+                text(ui("尚有空間", "Available"), color="muted", align="end", flex=1),
             ],
         }
     ]
@@ -28,17 +30,21 @@ def library_space_bubble(spaces: list[dict]) -> dict:
             )
         )
     card = bubble(
-        "圖書館空間現況",
+        ui("圖書館空間現況", "Library space availability"),
         rows,
         [
-            {"type": "uri", "label": "預約空間", "uri": "https://libsms.lib.nthu.edu.tw/build/"},
-            {"type": "message", "label": "更新資訊", "text": "@圖書館/空間狀況"},
-            {"type": "postback", "label": "回到首頁", "data": "@圖書館"},
+            {
+                "type": "uri",
+                "label": ui("預約空間", "Reserve"),
+                "uri": "https://libsms.lib.nthu.edu.tw/build/",
+            },
+            {"type": "message", "label": ui("更新資訊", "Refresh"), "text": "@圖書館/空間狀況"},
+            {"type": "postback", "label": ui("回到首頁", "Library menu"), "data": "@圖書館"},
         ],
     )
     card["header"]["contents"][0]["action"] = {
         "type": "uri",
-        "label": "圖書館預約系統",
+        "label": ui("圖書館預約系統", "Reservations"),
         "uri": "https://libsms.lib.nthu.edu.tw/build/",
     }
     card["body"]["spacing"] = FLEX_THEME["spacing"]["item_gap"]
@@ -62,7 +68,7 @@ def library_info_bubble(data: dict[str, str]) -> dict:
     card = bubble(
         "圖書館資訊",
         [text(data["今日日期"], color="muted"), inset(rows)],
-        [{"type": "postback", "label": "回到首頁", "data": "@圖書館"}],
+        [{"type": "postback", "label": ui("回到首頁", "Library menu"), "data": "@圖書館"}],
     )
     card["header"]["contents"][0]["action"] = {
         "type": "uri",

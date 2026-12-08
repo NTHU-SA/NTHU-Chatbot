@@ -1,4 +1,9 @@
+"""Inspect the four LINE menus locally, or explicitly apply/roll back a migration."""
+
+import argparse
+import json
 import os
+import struct
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -7,165 +12,220 @@ from linebot.v3.messaging import (
     ApiException,
     Configuration,
     CreateRichMenuAliasRequest,
-    MessageAction,
     MessagingApi,
     MessagingApiBlob,
-    RichMenuArea,
-    RichMenuBounds,
     RichMenuRequest,
-    RichMenuSize,
-    RichMenuSwitchAction,
-    URIAction,
+    UpdateRichMenuAliasRequest,
 )
 
-from log import logger
+from src.app.handlers.postbacks import decode, encode
 from templates.messages import liff_url
 
 load_dotenv()
-
 LIFF_ID = os.getenv("LIFF_ID", "")
-
-rich_menu_list = [
-    {
-        "richmenu_alias": "menu-main",
-        "richmenu_image": Path("data/richmenu/menu-main.png"),
-        "richmenu_content": RichMenuRequest(
-            size=RichMenuSize(width=2500, height=1000),
-            chatBarText="呼叫情報員！",
-            selected=False,
-            name="menu-main",
-            areas=[
-                RichMenuArea(
-                    bounds=RichMenuBounds(x=0, y=0, width=1250, height=200),
-                    action=RichMenuSwitchAction(
-                        label="常用功能", richMenuAliasId="menu-main", data="menu-main"
-                    ),
-                ),
-                RichMenuArea(
-                    bounds=RichMenuBounds(x=1250, y=0, width=1250, height=200),
-                    action=RichMenuSwitchAction(
-                        label="更多功能", richMenuAliasId="menu-more", data="menu-more"
-                    ),
-                ),
-                RichMenuArea(
-                    bounds=RichMenuBounds(x=0, y=200, width=800, height=800),
-                    action=MessageAction(label="校園交通", text="@公車"),
-                ),
-                RichMenuArea(
-                    bounds=RichMenuBounds(x=900, y=270, width=700, height=300),
-                    action=MessageAction(label="校園公佈欄", text="@公佈欄"),
-                ),
-                RichMenuArea(
-                    bounds=RichMenuBounds(x=1700, y=270, width=700, height=300),
-                    action=MessageAction(label="校務資訊", text="@校務專區"),
-                ),
-                RichMenuArea(
-                    bounds=RichMenuBounds(x=900, y=630, width=700, height=300),
-                    action=MessageAction(label="校園地圖", text="@地圖"),
-                ),
-                RichMenuArea(
-                    bounds=RichMenuBounds(x=1700, y=630, width=700, height=300),
-                    action=MessageAction(label="神奇海螺", text="@神奇海螺"),
-                ),
-            ],
-        ),
-    },
-    {
-        "richmenu_alias": "menu-more",
-        "richmenu_image": Path("data/richmenu/menu-more.png"),
-        "richmenu_content": RichMenuRequest(
-            size=RichMenuSize(width=2500, height=1000),
-            chatBarText="呼叫情報員！",
-            selected=False,
-            name="menu-more",
-            areas=[
-                RichMenuArea(
-                    bounds=RichMenuBounds(x=0, y=0, width=1250, height=200),
-                    action=RichMenuSwitchAction(
-                        label="常用功能", richMenuAliasId="menu-main", data="menu-main"
-                    ),
-                ),
-                RichMenuArea(
-                    bounds=RichMenuBounds(x=1250, y=0, width=1250, height=200),
-                    action=RichMenuSwitchAction(
-                        label="更多功能", richMenuAliasId="menu-more", data="menu-more"
-                    ),
-                ),
-                RichMenuArea(
-                    bounds=RichMenuBounds(x=100, y=270, width=700, height=300),
-                    action=MessageAction(label="圖書館", text="@圖書館"),
-                ),
-                RichMenuArea(
-                    bounds=RichMenuBounds(x=900, y=270, width=700, height=300),
-                    action=MessageAction(label="學生餐廳", text="@學生餐廳"),
-                ),
-                RichMenuArea(
-                    bounds=RichMenuBounds(x=100, y=630, width=2300, height=300),
-                    action=URIAction(label="和本汪聊天", uri=liff_url(LIFF_ID)),
-                ),
-            ],
-        ),
-    },
-]
-
 configuration = Configuration(access_token=os.getenv("LINE_CHANNEL_ACCESS_TOKEN"))
+ASSETS = Path(__file__).resolve().parents[1] / "data/richmenu"
+SIZE = (2500, 1000)
+PAGES = {
+    "main": [
+        ("校園交通", "Transport", "transport.open", (0, 200, 810, 800)),
+        ("校園公佈欄", "Campus Notices", "info.open", (810, 200, 845, 400)),
+        ("校務資訊", "Academic Services", "affair.open", (1655, 200, 845, 400)),
+        ("校園地圖", "Campus Map", "map.open", (810, 600, 845, 400)),
+        ("神奇海螺", "Magic Conch", "magic.open", (1655, 600, 845, 400)),
+    ],
+    "more": [
+        ("圖書館", "Library", "library.open", (0, 200, 1250, 400)),
+        ("學生餐廳", "Dining", "dining.open", (1250, 200, 1250, 400)),
+        ("和本汪聊天", "Open Web Chat", "liff", (0, 600, 2500, 400)),
+    ],
+}
 
 
-def set_rich_menu():
-    if not configuration.access_token:
-        raise ValueError("LINE_CHANNEL_ACCESS_TOKEN is required")
-    if not LIFF_ID:
-        raise ValueError("LIFF_ID is required for the LIFF chat entry")
-    for menu in rich_menu_list:
-        if not menu["richmenu_image"].is_file():
-            raise FileNotFoundError(menu["richmenu_image"])
-    # Enter a context with an instance of the API client
-    with ApiClient(configuration) as api_client:
-        # Create an instance of the API class
-        line_bot_api = MessagingApi(api_client)
-        line_bot_blob_api = MessagingApiBlob(api_client)
-        # Delete all rich menus
-        api_response = line_bot_api.get_rich_menu_list()
-        for rich_menu in api_response.richmenus:
-            logger.info(f"Deleting Rich Menu ID: {rich_menu.rich_menu_id}")
-            logger.debug(rich_menu)
-            line_bot_api.delete_rich_menu(rich_menu.rich_menu_id)
-        logger.info("All Rich Menus have been deleted.")
-        # Create new rich menus
-        for new_richmenus in rich_menu_list:
-            richmenu_alias = new_richmenus["richmenu_alias"]
-            richmenu_image = new_richmenus["richmenu_image"]
-            richmenu_content = new_richmenus["richmenu_content"]
-            api_response = line_bot_api.create_rich_menu(richmenu_content)
-            richmenu_id = api_response.rich_menu_id
-            logger.info(f"Created Rich Menu ID: {richmenu_id}")
+def alias(page, lang):
+    return f"menu-{page}" + ("-en" if lang == "en" else "")
 
-            # Set the rich menu image
-            with open(richmenu_image, "rb") as f:
-                image = f.read()
-                # Pass image_data as the body and specify content_type for binary upload
-                line_bot_blob_api.set_rich_menu_image(
-                    richmenu_id, body=image, _headers={"Content-Type": "image/png"}
+
+def menu(page, lang):
+    areas = []
+
+    def area(bounds, action):
+        areas.append(
+            {
+                "bounds": dict(zip(("x", "y", "width", "height"), bounds, strict=True)),
+                "action": action,
+            }
+        )
+
+    tabs = [
+        ("常用", "Favorites", alias("main", lang)),
+        ("更多", "More", alias("more", lang)),
+        ("English", "繁體中文", alias(page, "zh" if lang == "en" else "en")),
+    ]
+    for (zh, en, target), (x, width) in zip(tabs, [(0, 900), (900, 900), (1800, 700)], strict=True):
+        area(
+            (x, 0, width, 200),
+            {
+                "type": "richmenuswitch",
+                "label": en if lang == "en" else zh,
+                "richMenuAliasId": target,
+                "data": target,
+            },
+        )
+    for zh, en, key, bounds in PAGES[page]:
+        label = en if lang == "en" else zh
+        action = (
+            {"type": "uri", "uri": liff_url(LIFF_ID)}
+            if key == "liff"
+            else {"type": "postback", "data": encode(key, lang)}
+        )
+        area(bounds, action | {"label": label})
+    name = alias(page, lang)
+    return {
+        "richmenu_alias": name,
+        "richmenu_image": ASSETS / f"{name}.png",
+        "richmenu_content": RichMenuRequest.from_dict(
+            {
+                "size": {"width": SIZE[0], "height": SIZE[1]},
+                "selected": False,
+                "name": name,
+                "chatBarText": "Campus menu" if lang == "en" else "呼叫情報員！",
+                "areas": areas,
+            }
+        ),
+    }
+
+
+rich_menu_list = [menu(page, lang) for lang in ("zh", "en") for page in PAGES]
+
+
+def validate():
+    aliases = {alias(page, lang) for page in PAGES for lang in ("en", "zh")}
+    for item in rich_menu_list:
+        image = item["richmenu_image"].read_bytes()
+        if (
+            image[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+            or struct.unpack(">II", image[16:24]) != SIZE
+            or not image.endswith(bytes.fromhex("0000000049454e44ae426082"))
+            or len(image) > 1024 * 1024
+        ):
+            raise ValueError("Invalid rich menu PNG")
+        rects = []
+        for area in item["richmenu_content"].areas:
+            b = area.bounds
+            rect = b.x, b.y, b.x + b.width, b.y + b.height
+            if not (0 <= rect[0] < rect[2] <= SIZE[0] and 0 <= rect[1] < rect[3] <= SIZE[1]):
+                raise ValueError("Invalid bounds")
+            if any(
+                max(x, rect[0]) < min(r, rect[2]) and max(y, rect[1]) < min(t, rect[3])
+                for x, y, r, t in rects
+            ):
+                raise ValueError("Overlapping areas")
+            rects.append(rect)
+            a = area.action
+            if a.type == "postback":
+                decode(a.data)
+            elif a.type == "richmenuswitch":
+                if a.data != a.rich_menu_alias_id or a.data not in aliases:
+                    raise ValueError("Invalid switch")
+            elif a.type != "uri" or a.uri != liff_url(LIFF_ID):
+                raise ValueError("Invalid action")
+    if {m["richmenu_alias"] for m in rich_menu_list} != aliases or len(rich_menu_list) != 4:
+        raise ValueError("Missing menu")
+
+
+def snapshot(api):
+    aliases = {a.rich_menu_alias_id: a.rich_menu_id for a in api.get_rich_menu_alias_list().aliases}
+    try:
+        default = api.get_default_rich_menu_id().rich_menu_id
+    except ApiException as error:
+        if error.status != 404:
+            raise
+        default = None
+    return {
+        "aliases": {m["richmenu_alias"]: aliases.get(m["richmenu_alias"]) for m in rich_menu_list},
+        "default": default,
+    }
+
+
+def point(api, name, current, target):
+    if current == target:
+        return
+    if not target:
+        api.delete_rich_menu_alias(name)
+    elif current:
+        api.update_rich_menu_alias(name, UpdateRichMenuAliasRequest(richMenuId=target))
+    else:
+        api.create_rich_menu_alias(
+            CreateRichMenuAliasRequest(richMenuAliasId=name, richMenuId=target)
+        )
+
+
+def set_rich_menu(journal=None, *, rollback=False):
+    if not rollback:
+        validate()
+    if not configuration.access_token or (not LIFF_ID and not rollback) or not journal:
+        raise ValueError("A journal path, LINE_CHANNEL_ACCESS_TOKEN and LIFF_ID are required")
+    with ApiClient(configuration) as client:
+        api = MessagingApi(client)
+        current = snapshot(api)
+        if rollback:
+            record = json.loads(journal.read_text())
+            before, new = record["before"], record["new"]
+            # Refuse to overwrite a subsequent migration or another channel.
+            if any(
+                value not in (before["aliases"][k], new[k])
+                for k, value in current["aliases"].items()
+            ) or current["default"] not in (before["default"], new["menu-main"]):
+                raise ValueError("Channel state differs from migration journal")
+            for k, v in before["aliases"].items():
+                point(api, k, current["aliases"][k], v)
+            if current["default"] != before["default"]:
+                if before["default"]:
+                    api.set_default_rich_menu(before["default"])
+                else:
+                    api.cancel_default_rich_menu()
+            return
+        with journal.open("x") as file:
+            new = {}
+            blob = MessagingApiBlob(client)
+            for m in rich_menu_list:
+                mid = api.create_rich_menu(m["richmenu_content"]).rich_menu_id
+                blob.set_rich_menu_image(
+                    mid,
+                    body=m["richmenu_image"].read_bytes(),
+                    _headers={"Content-Type": "image/png"},
                 )
-
-            # Set the rich menu alias
-            # 需要先有圖片和 Rich Menu 才能設定 Alias
-            try:
-                line_bot_api.delete_rich_menu_alias(richmenu_alias)
-            except ApiException as e:
-                # 第一次部署時 alias 還不存在（404），不是錯誤
-                if e.status != 404:
-                    raise
-            line_bot_api.create_rich_menu_alias(
-                CreateRichMenuAliasRequest(richMenuAliasId=richmenu_alias, richMenuId=richmenu_id)
-            )
-
-            if richmenu_alias == "menu-main":
-                line_bot_api.set_default_rich_menu(richmenu_id)
-
-        logger.info("Current Rich Menu List:")
-        logger.debug(line_bot_api.get_rich_menu_list())
+                new[m["richmenu_alias"]] = mid
+            json.dump({"before": current, "new": new}, file, indent=2)
+        for k, v in new.items():
+            point(api, k, current["aliases"][k], v)
+        api.set_default_rich_menu(new["menu-main"])
 
 
 if __name__ == "__main__":
-    set_rich_menu()
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--apply", type=Path, metavar="NEW_JOURNAL")
+    group.add_argument("--rollback", type=Path, metavar="JOURNAL")
+    args = parser.parse_args()
+    if args.apply or args.rollback:
+        set_rich_menu(args.apply or args.rollback, rollback=bool(args.rollback))
+    else:
+        validate()
+        print(
+            json.dumps(
+                {
+                    "menus": [m["richmenu_content"].to_dict() for m in rich_menu_list],
+                    "default_alias": "menu-main",
+                    "order": [
+                        "create and upload all four",
+                        "save rollback journal",
+                        "update aliases",
+                        "set default",
+                    ],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )

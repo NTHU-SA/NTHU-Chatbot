@@ -193,7 +193,9 @@ def test_disabled_account_gets_no_reply(post, webhook_app):
 def test_help_keyword_routes_to_help_command(post, text):
     with patch(PROCESS_MESSAGE, new=AsyncMock(return_value="help")) as process:
         post([event(text=text)])
-    process.assert_awaited_once_with("@說明", TEST_USR, run=ANY)
+    process.assert_awaited_once_with(
+        "@說明 lang=en" if text == "help" else "@說明", TEST_USR, run=ANY
+    )
 
 
 def test_help_command_renders_usage_bubble(post, webhook_app):
@@ -382,3 +384,50 @@ def test_rich_menu_switch_postbacks_are_ignored_quietly(post, webhook_app, data)
         assert post([switch]).status_code == 200
     webhook_app.state.messaging_api.reply_message.assert_not_awaited()
     log.warning.assert_not_called()
+
+
+def test_unlinked_bilingual_transport_through_signed_webhook(post, webhook_app, monkeypatch):
+    from src.modules.bus.transport import tdx
+
+    monkeypatch.setenv("TRANSPORT_ENABLED", "true")
+    monkeypatch.setattr(tdx, "bus_arrivals", AsyncMock(return_value=[]))
+    webhook_app.state.identity_service.find_line_user.return_value = None
+
+    def tap(data):
+        p = event(kind="postback")
+        p["postback"] = {"data": data}
+        assert post([p]).status_code == 200
+        return replied_messages(webhook_app, -1)[0].to_dict()
+
+    def quick(card, index):
+        return card["quickReply"]["items"][index]["action"]["data"]
+
+    menu = tap("v=1&a=transport.open&lang=en")
+    coach = tap(menu["contents"]["body"]["contents"][2]["action"]["data"])
+    assert "To Taipei Bus Station" in coach["altText"]
+    reverse = tap(quick(coach, 1))
+    assert "To Hsinchu Bus Station" in reverse["altText"]
+    refreshed = tap(quick(reverse, 0))
+    assert refreshed == reverse
+    assert tap(quick(refreshed, -1)) == menu
+    assert tap("@公車/語言 lang=zh")["altText"] == "校園交通"
+    assert tap("@公車/交通客運 stop=mackay direction=0 lang=en") == reverse
+    assert tap("v=2&a=transport.open&lang=en")["text"].startswith("Invalid button")
+    assert tap("v=1&a=transport.fake&lang=zh")["text"].startswith("按鈕資料無效")
+    assert tap("v=1&a=transport.coach&lang=en&direction=all")["text"].startswith("Invalid button")
+
+
+@pytest.mark.parametrize(
+    ("status", "silent"), [("SUCCESS", True), ("RICHMENU_ALIAS_ID_NOTFOUND", False)]
+)
+def test_switch_result(post, webhook_app, status, silent):
+    p = event(kind="postback")
+    p["postback"] = {
+        "data": "menu-more-en",
+        "params": {"status": status, "newRichMenuAliasId": "menu-more-en"},
+    }
+    post([p])
+    if silent:
+        webhook_app.state.messaging_api.reply_message.assert_not_awaited()
+    else:
+        assert "switch failed" in replied_messages(webhook_app)[0].text

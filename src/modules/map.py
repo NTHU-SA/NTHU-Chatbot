@@ -10,6 +10,7 @@ from linebot.v3.messaging import (
 )
 
 from src.app.handlers.command_handler import command_handler
+from src.core.locale import ui
 from src.utils import nthuapi
 
 
@@ -17,7 +18,14 @@ from src.utils import nthuapi
 async def list_quick_reply(event):
     map_data = await nthuapi.get("/locations")
     if not map_data:
-        return [TextMessage(text="目前沒有地點資料，請稍後再試")]
+        return [
+            TextMessage(
+                text=ui(
+                    "目前沒有地點資料，請稍後再試",
+                    "Location data is unavailable. Please try again.",
+                )
+            )
+        ]
     quick_replies = []
     for location in map_data:
         if len(location["name"]) > 20:
@@ -33,7 +41,11 @@ async def list_quick_reply(event):
         )
     if len(quick_replies) > 10:
         quick_replies = random.sample(quick_replies, 10)
-    return [TextMessage(text="請選擇地點", quick_reply=QuickReply(items=quick_replies))]
+    return [
+        TextMessage(
+            text=ui("請選擇地點", "Choose a location"), quick_reply=QuickReply(items=quick_replies)
+        )
+    ]
 
 
 @command_handler.add_command("地點")
@@ -41,11 +53,11 @@ async def handle_location_command(event):
     params = event.params
     query = params.get("query", "").strip()
     if not query:
-        return [TextMessage(text="請提供要查詢的地點名稱")]
+        return [TextMessage(text=ui("請提供要查詢的地點名稱", "Enter a location name."))]
     query = query.replace("_space_", " ")
     map_data = await nthuapi.get("/locations", params={"name": query, "fuzzy": True})
     if not map_data:
-        return [TextMessage(text="找不到地點資料")]
+        return [TextMessage(text=ui("找不到地點資料", "No matching location found."))]
     exact_matches = [location for location in map_data if location["name"] == query]
     messages = []
     for location in (exact_matches or map_data)[:5]:
@@ -57,7 +69,11 @@ async def handle_location_command(event):
                 latitude=float(location["latitude"]),
                 longitude=float(location["longitude"]),
                 quickReply=QuickReply(
-                    items=[QuickReplyItem(action=URIAction(label="地圖導航", uri=map_url))]
+                    items=[
+                        QuickReplyItem(
+                            action=URIAction(label=ui("地圖導航", "Directions"), uri=map_url)
+                        )
+                    ]
                 ),
             )
         )

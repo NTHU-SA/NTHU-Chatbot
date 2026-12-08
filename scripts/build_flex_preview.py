@@ -91,36 +91,50 @@ async def build_samples() -> list[dict]:
             add(
                 f"transport-{lang}",
                 "交通資訊" if lang == "zh" else "Transport",
-                "繁中與英文選單及語言切換。",
+                "四個主要入口，中英文操作層級一致。",
                 await command_handler.process_message(f"@公車/交通 lang={lang}", "preview"),
             )
-        with patch.object(
-            transport.tdx,
-            "bikes",
-            new=AsyncMock(
-                return_value=(
-                    [{"StationUID": "preview", "StationName": {"Zh_tw": "清華大學(北校門)"}}],
-                    [
-                        {
-                            "StationUID": "preview",
-                            "ServiceStatus": 1,
-                            "AvailableRentBikes": 0,
-                            "AvailableReturnBikes": 8,
-                            "UpdateTime": datetime.now(transport.TZ).isoformat(),
-                        }
-                    ],
-                )
+        transport_now = datetime(2026, 12, 8, 12, 0, tzinfo=transport.TZ)
+        with (
+            patch.object(
+                transport.tdx,
+                "bikes",
+                new=AsyncMock(
+                    return_value=(
+                        [
+                            {"StationUID": "preview", "StationName": {"Zh_tw": "清華大學(北校門)"}},
+                            {"StationUID": "delta", "StationName": {"Zh_tw": "清華大學(台達館)"}},
+                        ],
+                        [
+                            {
+                                "StationUID": "preview",
+                                "ServiceStatus": 1,
+                                "AvailableRentBikes": 0,
+                                "AvailableReturnBikes": 8,
+                                "UpdateTime": transport_now.isoformat(),
+                            },
+                            {
+                                "StationUID": "delta",
+                                "ServiceStatus": 1,
+                                "AvailableRentBikes": 4,
+                                "AvailableReturnBikes": 2,
+                                "UpdateTime": transport_now.isoformat(),
+                            },
+                        ],
+                    )
+                ),
             ),
+            patch.object(transport, "datetime") as clock,
         ):
+            clock.now.return_value = transport_now
             add(
                 "transport-bike",
                 "YouBike 三站",
-                "北校門、台達館、南大校區各一張卡，可左右切換；零量仍明確顯示。",
+                "同卡比較三站可借、可還及資料缺漏。",
                 await command_handler.process_message(
                     "@公車/交通YouBike lang=en stop=all", "preview"
                 ),
             )
-        transport_now = datetime(2026, 12, 8, 12, 0, tzinfo=transport.TZ)
         with (
             patch.object(
                 transport.tdx,
@@ -149,11 +163,52 @@ async def build_samples() -> list[dict]:
             add(
                 "transport-city",
                 "新竹市公車 · TDX",
-                "沿用校車的路線 header、大字到站值、次要資料與 Quick Reply 控制。",
+                "依 ETA 排序的市公車路線與方向。",
                 await command_handler.process_message(
                     "@公車/交通市公車 lang=en stop=nanda direction=0", "preview"
                 ),
             )
+        for direction, lang in (("1", "en"), ("0", "zh")):
+            arrivals = [
+                {
+                    "StopName": {"Zh_tw": names[0]},
+                    "Direction": int(direction),
+                    "StopStatus": 0,
+                    "EstimateTime": seconds,
+                    "SrcUpdateTime": transport_now.isoformat(),
+                }
+                for (names, _), seconds in zip(
+                    transport.COACH_STOPS.values(), (720, 480, 0), strict=True
+                )
+            ]
+            with (
+                patch.object(transport.tdx, "bus_arrivals", AsyncMock(return_value=arrivals)),
+                patch.object(transport, "datetime") as clock,
+            ):
+                clock.now.return_value = transport_now
+                add(
+                    f"transport-coach-{direction}",
+                    "豪泰 · " + ("往臺北" if direction == "1" else "往新竹"),
+                    "主線三站，各站獨立顯示下一班。",
+                    await command_handler.process_message(
+                        f"@公車/交通客運 direction={direction} lang={lang}", "preview"
+                    ),
+                )
+    add(
+        "library-en",
+        "Library",
+        "英文圖書館選單。",
+        await command_handler.process_message("@圖書館 lang=en", "preview"),
+    )
+    with patch.object(
+        library.nthuapi, "get", AsyncMock(return_value=[{"zonename": "總館", "count": 0}])
+    ):
+        add(
+            "library-spaces-en",
+            "Library spaces",
+            "英文查詢結果含更新及返回。",
+            await command_handler.process_message("@圖書館/空間狀況 lang=en", "preview"),
+        )
     add(
         "bus-none",
         "公車 · 沒有車的三種情況",

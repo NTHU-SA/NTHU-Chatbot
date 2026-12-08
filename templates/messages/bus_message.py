@@ -7,7 +7,7 @@
 import re
 from datetime import datetime, timedelta, timezone
 
-from .flex_theme import FLEX_THEME, bubble, text
+from .flex_theme import FLEX_THEME, bubble, button, text
 
 TZ = timezone(timedelta(hours=8))
 NTHUMODS_URL = "https://nthumods.com/zh/bus"
@@ -99,6 +99,8 @@ def tr(lang: str, zh: str, en: str) -> str:
 def message_language(event, default: str = "zh") -> str:
     if event.params.get("lang") in {"zh", "en"}:
         return event.params["lang"]
+    if getattr(event, "locale", None) in {"zh", "en"}:
+        return event.locale
     message = getattr(event, "message", "")
     inferred = "en" if message.split(" ", 1)[0] == "@公車/transport" else default
     return inferred if inferred in {"zh", "en"} else default
@@ -414,7 +416,10 @@ def _route_card(
         + (BUS_TYPE_NAMES_EN if lang == "en" else BUS_TYPE_NAMES).get(
             first.get("bus_type"), tr(lang, "校園公車", "Campus shuttle")
         ),
-        details=details,
+        details=[
+            text(tr(lang, "依班表推估", "Based on schedule"), size="caption", color="muted"),
+            *details,
+        ],
         route_key=route_key,
         badge=fare_badge(fare, lang) if fare else None,
     )
@@ -499,7 +504,6 @@ def no_bus_bubble(
                 "label": tr(lang, "換一個站看看", "Choose another stop"),
                 "data": f"@公車/選擇站點 direction={direction}"
                 + (f" lang={lang}" if lang == "en" else ""),
-                "displayText": tr(lang, "重新選擇站點", "Choose another stop"),
             },
             _color("brand"),
         ),
@@ -599,120 +603,43 @@ def bus_reply(
     return bus_arrival_carousel(runnable, stop_name, direction_name, moment, lang=lang)
 
 
-def _menu_button(action: dict, *, primary: bool = False) -> dict:
+def menu_postback(lang, zh, en, command):
     return {
-        "type": "button",
-        "style": "primary" if primary else "secondary",
-        "color": _color("brand"),
-        "height": FLEX_THEME["components"]["button_height"],
-        "action": action,
+        "type": "postback",
+        "label": tr(lang, zh, en),
+        "data": command + (" lang=en" if lang == "en" else ""),
     }
+
+
+def shuttle_resources(lang):
+    return [
+        menu_postback(lang, "接駁車公告", "Shuttle notices", "@公車/最新公車資訊公告"),
+        menu_postback(lang, "校本部路線圖", "Main campus routes", "@公車/校本部公車"),
+        menu_postback(lang, "南大專車路線圖", "Nanda shuttle map", "@公車/南大專車"),
+        {
+            "type": "uri",
+            "label": tr(lang, "NTHUMods 公車查詢", "NTHUMods tracker"),
+            "uri": NTHUMODS_URL,
+        },
+    ]
 
 
 def bus_menu_bubble(*, expanded: bool = False, lang: str = "zh") -> dict:
-    suffix = " lang=en" if lang == "en" else ""
-    campus_options = [
-        (tr(lang, "動態查詢", "Campus shuttle"), "@公車/動態公車查詢"),
-        (tr(lang, "最新資訊", "Shuttle notices"), "@公車/最新公車資訊公告"),
-        (tr(lang, "校本部路線圖", "Main campus routes"), "@公車/校本部公車"),
-        (tr(lang, "南大專車", "Nanda shuttle map"), "@公車/南大專車"),
-    ]
-    options = (
-        [
-            *campus_options,
-            (tr(lang, "新竹市公車", "Hsinchu city buses"), "@公車/交通市公車"),
-            (tr(lang, "豪泰客運 2011", "Howtai coach 2011"), "@公車/交通客運"),
-            ("YouBike", "@公車/交通YouBike"),
-        ]
-        if expanded
-        else campus_options
-    )
-    contents = [
-        _menu_button(
-            {
-                "type": "postback",
-                "label": label,
-                "data": data + suffix,
-                "displayText": label,
-            },
-            primary=index == 0,
-        )
-        for index, (label, data) in enumerate(options)
-    ]
-    if not expanded:
-        contents.append(_separator())
-        contents.append(
-            _menu_button(
-                {
-                    "type": "uri",
-                    "label": tr(lang, "NTHUMods 公車查詢 ↗", "NTHUMods tracker ↗"),
-                    "uri": NTHUMODS_URL,
-                },
-            )
-        )
-    toggle_lang = "zh" if lang == "en" else "en"
-    toggle_label = "繁體中文" if lang == "en" else "English"
-    result = {
-        "type": "bubble",
-        "size": FLEX_THEME["components"]["bubble_size"],
-        "header": {
-            "type": "box",
-            "layout": "vertical",
-            "paddingAll": FLEX_THEME["spacing"]["header"],
-            "backgroundColor": _color("tint"),
-            "spacing": "xs",
-            "contents": [
-                text(tr(lang, "🚌 校園交通", "🚌 Campus transport"), size="title", weight="bold"),
-                text(
-                    tr(
-                        lang,
-                        "校園、公車與微移動，一張卡選好下一步。",
-                        "Choose campus transit, buses, or shared bikes in one place.",
-                    ),
-                    size="caption",
-                    color="muted",
-                ),
-            ],
-        },
-        "body": {
-            "type": "box",
-            "layout": "vertical",
-            "paddingAll": FLEX_THEME["spacing"]["body"],
-            "spacing": FLEX_THEME["spacing"]["item_gap"],
-            "backgroundColor": _color("background"),
-            "contents": contents,
-        },
-        "styles": {
-            "body": {"backgroundColor": _color("background")},
-            "footer": {"backgroundColor": _color("surface")},
-        },
-    }
-    footer_actions = [
-        {
-            "type": "postback",
-            "label": toggle_label,
-            "data": f"@公車/語言 lang={toggle_lang}",
-            "displayText": toggle_label,
-        }
-    ]
     if expanded:
-        footer_actions.append(
-            {
-                "type": "uri",
-                "label": tr(lang, "NTHUMods 公車查詢 ↗", "NTHUMods tracker ↗"),
-                "uri": NTHUMODS_URL,
-            }
-        )
-    result["footer"] = {
-        "type": "box",
-        "layout": "vertical",
-        "paddingAll": FLEX_THEME["spacing"]["footer"],
-        "spacing": FLEX_THEME["spacing"]["item_gap"],
-        "contents": [
-            _menu_button(action, primary=index == 0) for index, action in enumerate(footer_actions)
-        ],
-    }
-    return result
+        title = tr(lang, "校園交通", "Transport")
+        actions = [
+            menu_postback(lang, "校園接駁車", "Campus Shuttle", "@公車/接駁車"),
+            menu_postback(lang, "新竹市公車", "Hsinchu City Bus", "@公車/交通市公車"),
+            menu_postback(lang, "豪泰客運 2011", "Howtai 2011", "@公車/交通客運"),
+            menu_postback(lang, "YouBike", "YouBike", "@公車/交通YouBike"),
+        ]
+    else:
+        title = tr(lang, "校園接駁車", "Campus Shuttle")
+        actions = [
+            menu_postback(lang, "動態查詢", "Shuttle arrivals", "@公車/動態公車查詢"),
+            *shuttle_resources(lang),
+        ]
+    return bubble(title, [button(action, primary=i == 0) for i, action in enumerate(actions)])
 
 
 def direction_prompt(lang: str = "zh") -> str:

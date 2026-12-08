@@ -387,10 +387,10 @@ def test_menu_fits_five_options_on_one_card_without_scrolling():
     buttons = [item for item in bubble["body"]["contents"] if item["type"] == "button"]
     assert [button["action"]["label"] for button in buttons] == [
         "動態查詢",
-        "最新資訊",
+        "接駁車公告",
         "校本部路線圖",
-        "南大專車",
-        "NTHUMods 公車查詢 ↗",
+        "南大專車路線圖",
+        "NTHUMods 公車查詢",
     ]
     assert buttons[0]["style"] == "primary"
     assert buttons[-1]["action"]["type"] == "uri"
@@ -400,15 +400,9 @@ def test_unified_menu_and_direction_flow_are_bilingual():
     bubble = bus_menu_bubble(expanded=True, lang="en")
     buttons = [item for item in bubble["body"]["contents"] if item["type"] == "button"]
     labels = [button["action"]["label"] for button in buttons]
-    assert labels[:4] == [
-        "Campus shuttle",
-        "Shuttle notices",
-        "Main campus routes",
-        "Nanda shuttle map",
-    ]
-    assert "Hsinchu city buses" in labels and "Howtai coach 2011" in labels
+    assert labels == ["Campus Shuttle", "Hsinchu City Bus", "Howtai 2011", "YouBike"]
     assert all("lang=en" in button["action"]["data"] for button in buttons)
-    assert bubble["footer"]["contents"][0]["action"]["data"] == "@公車/語言 lang=zh"
+    assert "footer" not in bubble
 
     prompt = direction_prompt("en")
     assert "Choose a campus shuttle direction" in prompt
