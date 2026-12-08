@@ -35,15 +35,17 @@ AI 公車工具 `get_bus_schedule` 取代 `get_next_buses` 與 `get_bus_stops`�
 
 ## 交通資訊整合
 
-LINE Rich Menu 的「校園交通」經 `@公車` 進入交通資訊。測試時可直接輸入
-`@公車/交通` 或 `@公車/transport`，查詢過程保留所選語言。
+LINE Rich Menu 的「校園交通」經 `@公車` 進入唯一的雙語交通選單；`@公車/交通`
+與 `@公車/transport` 是同一入口的相容指令。語言以 `lang=zh|en` 沿 postback
+保留；舊按鈕沒有語言參數時仍使用中文。所有控制、狀態、錯誤與空結果都有
+兩種文案，校方公告與路線圖保留來源語言。
 
 | 功能 | 資料來源與本版範圍 |
 | --- | --- |
-| 校園公車 | 沿用 NTHU Data API 班表。可選校本部／南大專車、站點、方向及平假日。「今日」顯示依班表推算的到站時間。連假與臨時異動以校方公告為準。 |
-| YouBike | TDX `Bike/Station/City/Hsinchu` 與 `Bike/Availability/City/Hsinchu`，以 `StationUID` 合併。首版提供北校門、台達館及南大校區，另附官方站點地圖。 |
-| 新竹市公車 | TDX `Bus/EstimatedTimeOfArrival/City/Hsinchu[/{RouteName}]`，支援校區周邊常用站牌及路線。查詢失敗時可開啟竹塹交通資訊網。 |
-| 國道客運 | TDX `Bus/EstimatedTimeOfArrival/InterCity/2011`，支援清華大學、馬偕醫院、新竹轉運站及方向切換，並附豪泰的乘車及票價資訊。 |
+| 校園公車 | NTHU Data API 班表。以既有 `bus_message` 的方向 → 站點 → 每線一張到站卡呈現；相容舊 `route` / `day` / `bus_type` / `limits` 參數。連假與臨時異動以校方公告為準。 |
+| YouBike | TDX `Bike/Station/City/Hsinchu` 與 `Bike/Availability/City/Hsinchu`，以 `StationUID` 合併。北校門、台達館及南大校區在「全部站點」各一張可左右滑動的卡；單站模式仍可回一張卡。 |
+| 新竹市公車 | TDX `Bus/EstimatedTimeOfArrival/City/Hsinchu[/{RouteName}]`，支援校區周邊常用站牌及路線。以路線＋方向分卡，重用校車的大字到站時間、狀態與次要資訊層級。 |
+| 國道客運 | TDX `Bus/EstimatedTimeOfArrival/InterCity/2011`，支援清華大學、馬偕醫院、新竹轉運站及方向切換，同樣採路線到站卡，並附豪泰乘車及票價資訊。 |
 
 校外資料由 Chatbot 後端直接讀 [TDX 基礎服務](https://tdx.transportdata.tw/api-service/swagger)。
 TDX 同時提供三類資料及 OAuth client credentials，作為唯一的即時來源。
@@ -52,10 +54,15 @@ TDX 同時提供三類資料及 OAuth client credentials，作為唯一的即時
 市府、豪泰與 YouBike 官方頁面提供使用者可直接開啟的備援。
 本版延後定位查詢及其他客運路線，oloo 未納入本次涵蓋的公共運具。
 
+校車營運日、首末班、停駛、每條線截斷與沒有車狀態只由 `bus.py` /
+`bus_message.py` 計算及呈現；`transport.py` 將既有校車 postback 轉成相同流程。
+TDX 卡片只使用 TDX view model，不重解讀校車 API，也不把 83 號的車種或車色
+映射成校車紅／綠／藍線。
+
 ### 發布檢查
 
 - [ ] 以獨立的 staging TDX key 驗證三類 API，核對市公車 83／72／73 的停靠站、豪泰 2011 去返程、三個 YouBike 站名及可借／可還數。與[新竹市公車](https://hisatisfy.hccg.gov.tw/ibusWeb/Businfo/rt)、[豪泰站點](https://www.howtai.com.tw/station)及[YouBike 站點地圖](https://www.youbike.com.tw/region/hccg/stations/)比對。
-- [ ] 在 staging 手機 LINE 走完雙語流程，驗證舊的 `@公車` 指令、平假日、停駛、首末班、零車位、重新整理、切換方向、返回及外部連結。12/6 Demo 留意[新竹城市馬拉松改道](https://hisatisfy.hccg.gov.tw/ibusWeb/Announcement/)及[2011／9003 聯合排班](https://www.howtai.com.tw/115-12-19003)。
+- [ ] 在 staging 手機 LINE 走完雙語流程，驗證舊的 `@公車` 指令、平假日、停駛、首末班、三站 YouBike 左右滑動、零車位、重新整理、切換方向、返回及外部連結。確認 TDX 到站卡與校車卡在 LINE 上有一致的 header／主值／次要資訊層級。
 - [ ] 在 Cloud Logging 檢查 `Transport query=` 的各功能查詢結果與 `TDX operation=` 的狀態、延遲、逾時和 429。兩種紀錄均為聚合計數來源，不記錄身分；沿用既有公車模組使用統計，個人回訪率暫無量測。核對 [TDX 方案額度](https://tdx.transportdata.tw/)與實際呼叫量。
 - [ ] 依[分支與發版流程](development.md#分支與發版)驗收 staging 的 release commit，再用版本 tag 發布。兩環境各自啟用環境變數，必要時將 `TRANSPORT_ENABLED` 設為 `false` 關閉新增入口。
 
