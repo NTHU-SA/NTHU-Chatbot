@@ -153,7 +153,7 @@ def select_route(event):
                     label=tr(
                         lang,
                         "⬆️ 我要上山（台積館/南大校區）",
-                        "⬆️ Uphill · TSMC/Nanda",
+                        "⬆️ Uphill · TSMC",
                     ),
                     data="@公車/選擇站點 direction=up"
                     + preserved
@@ -166,7 +166,7 @@ def select_route(event):
                     label=tr(
                         lang,
                         "⬇️ 我要下山（北校門/綜二）",
-                        "⬇️ Downhill · North Gate/GB II",
+                        "⬇️ Downhill · N Gate",
                     ),
                     data="@公車/選擇站點 direction=down"
                     + preserved

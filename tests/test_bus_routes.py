@@ -467,7 +467,11 @@ def test_english_direction_actions_preserve_language_and_filters():
         SimpleNamespace(params={"lang": "en", "route": "main", "day": "weekend"})
     )[0]
     actions = [item.action for item in message.quick_reply.items]
-    assert actions[0].label == "⬆️ Uphill · TSMC/Nanda"
+    assert [action.label for action in actions] == [
+        "⬆️ Uphill · TSMC",
+        "⬇️ Downhill · N Gate",
+    ]
+    assert all(len(action.label) <= 20 for action in actions)
     assert actions[0].data == ("@公車/選擇站點 direction=up route=main day=weekend lang=en")
 
 
