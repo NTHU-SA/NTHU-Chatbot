@@ -14,6 +14,9 @@ from linebot.v3.messaging import (
 )
 
 from log import logger
+from src.app.handlers.postbacks import localize_actions
+from src.core.locale import current_locale, ui
+from src.modules.menu_translations import MENUS, MODULES
 from templates.messages.flex_theme import carousel_message, theme_signature
 
 
@@ -58,6 +61,7 @@ class CommandEvent:
         self.message = text
         self.params = params
         self.run = run
+        self.locale = params.get("lang", current_locale.get())
 
 
 class CommandHandlerError(Exception):
@@ -96,7 +100,7 @@ class CommandHandler:
         self.config = self._load_config(config_path)
         self.command_prefix = "@"
         self._initialize_module_mappings()
-        self._menu_cache: dict[str, list[FlexMessage]] = {}
+        self._menu_cache: dict[tuple[str, str], list[FlexMessage]] = {}
         self._menu_theme = theme_signature()
 
     def _initialize_module_mappings(self) -> None:
@@ -247,6 +251,15 @@ class CommandHandler:
         else:
             actions = command.menu_info.actions
 
+        translation = MENUS.get(command.names[0]) if current_locale.get() == "en" else None
+        if translation:
+            return CarouselColumn(
+                title=translation[0],
+                text=translation[1],
+                actions=[a.copy(update={"label": translation[2]}) for a in actions],
+                thumbnail_image_url=command.menu_info.image_url,
+            )
+
         return CarouselColumn(
             title=(command.menu_info.title if command.menu_info else command.names[0]),
             text=(command.menu_info.description if command.menu_info else ""),
@@ -263,8 +276,9 @@ class CommandHandler:
         if self._menu_theme != current_theme:
             self._menu_cache.clear()
             self._menu_theme = current_theme
-        if module in self._menu_cache:
-            return self._menu_cache[module]
+        key = module, current_locale.get()
+        if key in self._menu_cache:
+            return self._menu_cache[key]
 
         module_config = self.modules.get(module)
         if not module_config:
@@ -280,19 +294,19 @@ class CommandHandler:
         if not menu_columns:
             raise ValueError(f"{prefix} 模組沒有可用的選單資訊")
 
-        self._menu_cache[module] = [
+        self._menu_cache[key] = [
             carousel_message(
-                alt_text=f"{prefix} 模組選單",
+                alt_text=ui(f"{prefix} 模組選單", MODULES.get(module, module)),
                 columns=menu_columns[offset : offset + 12],
             )
             for offset in range(0, len(menu_columns), 12)
         ]
-        return self._menu_cache[module]
+        return self._menu_cache[key]
 
     def _clear_menu_cache(self, module: str):
         """清除指定模組的選單快取。"""
-        if module in self._menu_cache:
-            del self._menu_cache[module]
+        for locale in ("zh", "en"):
+            self._menu_cache.pop((module, locale), None)
 
     def parse_command(self, message: str) -> tuple[str, str, str, dict]:
         """解析命令字串。
@@ -307,9 +321,14 @@ class CommandHandler:
         parts = command_text.split("/", 1)
 
         if len(parts) < 2:
-            prefix = parts[0]
+            prefix, _, tail = parts[0].partition(" ")
             module = self.prefix_to_module_name.get(prefix, "")
-            return module, prefix, "", {}
+            return (
+                module,
+                prefix,
+                "",
+                dict(pair.split("=", 1) for pair in tail.split() if "=" in pair),
+            )
 
         prefix, command_string = parts
 
@@ -391,23 +410,39 @@ class CommandHandler:
         `CommandEvent.run`，見該處說明。
         """
         module, prefix, command_name, params = self.parse_command(message)
+        lang = params.get("lang", "en" if command_name == "transport" else current_locale.get())
+        lang = lang if lang in {"zh", "en"} else "zh"
+        token = current_locale.set(lang)
         try:
-            return await self.execute_command(
+            result = await self.execute_command(
                 module, prefix, command_name, user_id, message, params, run
             )
+            if not result or isinstance(result, str):
+                return result
+            messages = []
+            for message in result:
+                payload = message.to_dict()
+                localize_actions(payload, lang)
+                messages.append(type(message).from_dict(payload))
+            return messages
         except ModuleNotFoundError as e:
             # 例外訊息含使用者輸入的指令文字：只記錄類型
             logger.warning("處理訊息失敗: {}", type(e).__name__)
-            return "模組未找到，請確認指令是否正確。"
+            return ui("模組未找到，請確認指令是否正確。", "Unknown module. Check the command.")
         except CommandNotFoundError as e:
             logger.warning("處理訊息失敗: {}", type(e).__name__)
-            return f"找不到指令【{e.prefix}/{e.command_name}】，請確認指令是否正確。"
+            return ui(
+                f"找不到指令【{e.prefix}/{e.command_name}】，請確認指令是否正確。",
+                "Unknown command. Please check and try again.",
+            )
         except CommandHandlerError as e:
             logger.warning("處理訊息失敗: {}", type(e).__name__)
-            return "指令處理錯誤，請稍後再試。"
+            return ui("指令處理錯誤，請稍後再試。", "Command failed. Please try again.")
         except Exception as e:
             logger.error("處理訊息時發生未預期錯誤: {}", type(e).__name__)
-            return "處理訊息時發生錯誤，請稍後再試。"
+            return ui("處理訊息時發生錯誤，請稍後再試。", "Something went wrong. Please try again.")
+        finally:
+            current_locale.reset(token)
 
 
 command_handler = CommandHandler()

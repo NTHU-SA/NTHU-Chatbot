@@ -13,11 +13,22 @@ from linebot.v3.messaging import (
 )
 
 from src.app.handlers.command_handler import command_handler
+from src.core.locale import ui
 from src.utils import nthuapi
 from templates.messages.flex_theme import carousel_message
 
 DINING_API_ENDPOINT = "/dining"
-ERROR_MESSAGE = [TextMessage(text="😵‍💫 抱歉，目前無法取得餐廳資料，請稍後再試")]
+
+
+def unavailable():
+    return [
+        TextMessage(
+            text=ui(
+                "😵‍💫 抱歉，目前無法取得餐廳資料，請稍後再試",
+                "Dining data is unavailable. Please try again.",
+            )
+        )
+    ]
 
 
 def _normalize_phone_number(phone) -> str | None:
@@ -71,9 +82,11 @@ def _create_restaurant_carousel_column(
     actions = []
     tel = _normalize_phone_number(restaurant_info.get("phone"))
     if tel:
-        actions.append(URIAction(label="電話聯絡", uri=f"tel:{tel}"))
+        actions.append(URIAction(label=ui("電話聯絡", "Call"), uri=f"tel:{tel}"))
     else:
-        actions.append(URIAction(label="餐廳資訊", uri="https://ddfm.site.nthu.edu.tw/"))
+        actions.append(
+            URIAction(label=ui("餐廳資訊", "Restaurant info"), uri="https://ddfm.site.nthu.edu.tw/")
+        )
     if not building or building == "其他餐廳":
         building_url = restaurant_info["area"]
     else:
@@ -82,7 +95,7 @@ def _create_restaurant_carousel_column(
     location_uri = quote(location_uri, safe=":/?&=")
     actions.append(
         URIAction(
-            label=f"📍 前往{building_url}"[:20],
+            label=ui(f"📍 前往{building_url}"[:20], "Directions"),
             uri=location_uri,
         )
     )
@@ -96,7 +109,7 @@ def _create_restaurant_carousel_column(
 
     for key, value in text_parts.items():
         if not value:
-            value = "無"
+            value = ui("無", "Unavailable")
         text += f"{key}：{value}"
 
     text = text[:55] + "..." if len(text) > 55 else text  # 避免 text 過長
@@ -125,11 +138,11 @@ async def handle_random_restaurant(event):
     """處理隨機餐廳指令。"""
     restaurant_data = await nthuapi.get(DINING_API_ENDPOINT)
     if not restaurant_data:
-        return ERROR_MESSAGE
+        return unavailable()
 
     restaurant_data = [building for building in restaurant_data if building.get("restaurants")]
     if not restaurant_data:
-        return ERROR_MESSAGE
+        return unavailable()
     random_building = random.choice(restaurant_data)
     random_restaurant = random.choice(random_building["restaurants"])
 
@@ -138,20 +151,20 @@ async def handle_random_restaurant(event):
     )
 
     restaurant_card = carousel_message(
-        alt_text=f"隨機推薦：{random_restaurant['name']}",
+        alt_text=ui(f"隨機推薦：{random_restaurant['name']}", f"Try {random_restaurant['name']}"),
         columns=[restaurant_column],
         quick_reply=QuickReply(
             items=[
                 QuickReplyItem(
                     action=PostbackAction(
-                        label="🎲 再來一家",
+                        label=ui("🎲 再來一家", "Another suggestion"),
                         data="@學生餐廳/隨機餐廳",
                         displayText="再來一家！",
                     )
                 ),
                 QuickReplyItem(
                     action=PostbackAction(
-                        label="🏠 回到主選單",
+                        label=ui("🏠 回到主選單", "Back to menu"),
                         data="@學生餐廳",
                         displayText="回到主選單",
                     )
@@ -178,7 +191,7 @@ async def handle_building_directory(event):
     """處理建築餐廳目錄指令。"""
     restaurant_data = await nthuapi.get(DINING_API_ENDPOINT)
     if not restaurant_data:
-        return ERROR_MESSAGE
+        return unavailable()
 
     quick_replies = []
 
@@ -194,10 +207,10 @@ async def handle_building_directory(event):
         )
 
     if not quick_replies:
-        return [TextMessage(text="😔 目前沒有餐廳資料")]
+        return [TextMessage(text=ui("😔 目前沒有餐廳資料", "No restaurant data available."))]
 
     building_directory_message = TextMessage(
-        text="請選擇建築物", quick_reply=QuickReply(items=quick_replies)
+        text=ui("請選擇建築物", "Choose a building"), quick_reply=QuickReply(items=quick_replies)
     )
     return [building_directory_message]
 
@@ -206,9 +219,11 @@ async def handle_building_directory(event):
 async def building_restaurant_command(event):
     """處理建築餐廳指令，顯示特定建築的餐廳列表。"""
     params = event.params
-    building_info = await nthuapi.get(DINING_API_ENDPOINT, params=params)
+    building_info = await nthuapi.get(
+        DINING_API_ENDPOINT, params={"building_name": params.get("building_name", "")}
+    )
     if not building_info:
-        return ERROR_MESSAGE
+        return unavailable()
     building_info = building_info[0]  # 回傳的是 list，只取第一個 dict
 
     columns = []
@@ -217,9 +232,9 @@ async def building_restaurant_command(event):
         columns.append(_create_restaurant_carousel_column(building_name, restaurant))
 
     if not columns:
-        return ERROR_MESSAGE
+        return unavailable()
     building_restaurants_carousel = carousel_message(
-        alt_text=f"{building_name}餐廳列表",
+        alt_text=ui(f"{building_name}餐廳列表", f"Dining at {building_name}"),
         columns=columns[:10],
     )
     return [building_restaurants_carousel]
@@ -243,20 +258,25 @@ def handle_weekend_restaurants_menu(event):
     quick_replies = [
         QuickReplyItem(
             action=PostbackAction(
-                label="⭐ 週六",
+                label=ui("⭐ 週六", "Saturday"),
                 displayText="查看週六營業的餐廳",
                 data="@學生餐廳/週末餐廳 schedule=saturday",
             )
         ),
         QuickReplyItem(
             action=PostbackAction(
-                label="⭐ 週日",
+                label=ui("⭐ 週日", "Sunday"),
                 displayText="查看週日營業的餐廳",
                 data="@學生餐廳/週末餐廳 schedule=sunday",
             )
         ),
     ]
-    return [TextMessage(text="請選擇要查看星期幾", quick_reply=QuickReply(items=quick_replies))]
+    return [
+        TextMessage(
+            text=ui("請選擇要查看星期幾", "Choose a day"),
+            quick_reply=QuickReply(items=quick_replies),
+        )
+    ]
 
 
 @command_handler.add_command("週末餐廳")
@@ -265,7 +285,7 @@ async def weekend_restaurants_command(event):
     params = event.params
     schedule = params.get("schedule", "today")
     if schedule not in {"today", "weekday", "saturday", "sunday"}:
-        return [TextMessage(text="未知的營業日，請重新選擇")]
+        return [TextMessage(text=ui("未知的營業日，請重新選擇", "Invalid day. Choose again."))]
     building_data = await nthuapi.get(
         DINING_API_ENDPOINT, params={"schedule": schedule}, cache=schedule != "today"
     )
@@ -275,7 +295,7 @@ async def weekend_restaurants_command(event):
         for restaurant in building.get("restaurants") or []
     ]
     if not restaurant_data:
-        return ERROR_MESSAGE
+        return unavailable()
 
     open_restaurants_columns = []
     for restaurant in restaurant_data:
@@ -290,7 +310,7 @@ async def weekend_restaurants_command(event):
     messages = []
     for offset in range(0, len(open_restaurants_columns), 10):
         carousel = carousel_message(
-            alt_text="營業餐廳",
+            alt_text=ui("營業餐廳", "Open restaurants"),
             columns=open_restaurants_columns[offset : offset + 10],
         )
         messages.append(carousel)

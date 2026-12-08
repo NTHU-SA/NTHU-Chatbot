@@ -5,6 +5,7 @@ from linebot.v3.messaging import (
     URIAction,
 )
 
+from src.core.locale import ui
 from src.utils import nthuapi
 from templates.messages.flex_theme import carousel_message
 
@@ -45,22 +46,33 @@ async def get(
             link = article.get("link") or board.get("link")
             if not link:
                 continue
-            title = article.get("title") or "未命名公告"
+            title = article.get("title") or ui("未命名公告", "Untitled notice")
             if len(title) > 40:
                 title = title[:37] + "..."
             columns.append(
                 CarouselColumn(
                     title=title,
-                    text="發佈日期： " + (article.get("date") or "未知"),
-                    actions=[URIAction(label="更多資訊", uri=link)],
+                    text=ui("發佈日期： ", "Published: ")
+                    + (article.get("date") or ui("未知", "Unknown")),
+                    actions=[URIAction(label=ui("更多資訊", "Read more"), uri=link)],
                 )
             )
     if not columns:
-        return TextMessage(text="目前沒有符合條件的公告，請稍後再試")
+        return TextMessage(
+            text=ui(
+                "目前沒有符合條件的公告，請稍後再試",
+                "No matching announcements. Please try again later.",
+            )
+        )
 
     carousel_template = carousel_message(
-        alt_text=alttext,
-        sender=Sender(name=alttext),
+        alt_text=ui(
+            alttext,
+            {"清華校內工讀": "Campus jobs", "清華藝文活動": "Arts and culture"}.get(
+                alttext, "Shuttle notices"
+            ),
+        ),
+        sender=Sender(name=ui(alttext, "NTHU notices")),
         columns=columns[:10],
     )
 

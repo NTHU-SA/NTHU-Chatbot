@@ -1,5 +1,7 @@
 from linebot.v3.messaging import FlexContainer, FlexMessage
 
+from src.core.locale import ui
+
 from .flex_theme import bubble, inset, text
 from .friend_message import friend_actions
 from .liff_message import liff_url
@@ -21,32 +23,59 @@ def help_message(prefixes: list[str], liff_id: str | None = None) -> FlexMessage
     commands = "、".join(f"@{prefix}" for prefix in prefixes)
     sections = [
         _section(
-            "💬 問本汪任何校園問題",
+            ui("💬 問本汪任何校園問題", "Campus questions"),
             [
-                "直接輸入問題，本汪會回一顆按鈕，點開網頁就能和我聊天。",
-                "網頁裡可以看到我正在查哪些資料，也能開好幾個對話分開聊。",
+                ui(
+                    "直接輸入問題，本汪會回一顆按鈕，點開網頁就能和我聊天。",
+                    "Send a question and tap the button to open web chat.",
+                ),
+                ui(
+                    "網頁裡可以看到我正在查哪些資料，也能開好幾個對話分開聊。",
+                    "Web chat shows the sources being checked and supports multiple conversations.",
+                ),
             ],
         ),
         _section(
-            "⚡ 快速指令",
+            ui("⚡ 快速指令", "Quick commands"),
             [
-                f"輸入 {commands}，或直接點下方選單。",
-                "指令後面可以接功能名稱，例如「@圖書館/空間狀況」；只打前綴會列出該分類的選單。",
+                ui(f"輸入 {commands}，或直接點下方選單。", f"Enter {commands}, or use the menu."),
+                ui(
+                    "指令後面可以接功能名稱，例如「@圖書館/空間狀況」；只打前綴會列出該分類的選單。",
+                    "Add a feature name, e.g. @圖書館/空間狀況, or enter a prefix to open its menu.",
+                ),
             ],
         ),
         _section(
-            "📌 小提醒",
+            ui("📌 小提醒", "Chat tips"),
             [
-                "群組裡只能用 @ 指令；想問 AI 請私訊本汪。",
-                SESSION_LIMIT_NOTE,
-                "覺得本汪太吵，可以關閉「提醒」，不要封鎖我嗚嗚。",
+                ui(
+                    "群組裡只能用 @ 指令；想問 AI 請私訊本汪。",
+                    "Use @ commands in groups. Message the assistant directly to ask AI.",
+                ),
+                ui(
+                    SESSION_LIMIT_NOTE,
+                    "Web chat keeps your 50 most recently updated conversations.",
+                ),
+                ui(
+                    "覺得本汪太吵，可以關閉「提醒」，不要封鎖我嗚嗚。",
+                    "You can mute chat notifications.",
+                ),
             ],
         ),
     ]
 
     actions = []
     if liff_id:
-        actions.append({"type": "uri", "label": "開始和本汪聊天", "uri": liff_url(liff_id)})
+        actions.append(
+            {
+                "type": "uri",
+                "label": ui("開始和本汪聊天", "Start web chat"),
+                "uri": liff_url(liff_id),
+            }
+        )
     actions.extend(friend_actions())
-    card = bubble("清華校園情報員使用說明 ฅ'ω'ฅ", sections, actions)
-    return FlexMessage(alt_text="清華校園情報員使用說明", contents=FlexContainer.from_dict(card))
+    card = bubble(ui("清華校園情報員使用說明 ฅ'ω'ฅ", "Campus assistant help"), sections, actions)
+    return FlexMessage(
+        alt_text=ui("清華校園情報員使用說明", "Campus assistant help"),
+        contents=FlexContainer.from_dict(card),
+    )

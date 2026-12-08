@@ -86,7 +86,7 @@ async def test_share_postback_and_old_aliases_resolve_to_same_card():
         assert [m.to_dict() for m in messages] == [m.to_dict() for m in expected]
     menu = await command_handler.process_message("@神奇海螺", "user")
     action = menu[0].contents.contents[0].footer.contents[0].action
-    assert action.data == "@神奇海螺/分享給好友"
+    assert action.data == "v=1&a=magic.share&lang=zh"
 
 
 def test_carousel_preserves_actions_images_and_does_not_mutate_source():
@@ -175,7 +175,12 @@ async def test_global_theme_changes_reach_all_builders_templates_and_cached_menu
                 # 公車卡刻意用路線色當標題底，說明泡泡則把標題讓給內文
                 route_tints = {route["tint"] for route in FLEX_THEME["routes"].values()}
                 # 路線待確認的卡沒有專屬色，退回中性底
-                allowed = {"#ECE8F6", FLEX_THEME["colors"]["background"], *route_tints}
+                allowed = {
+                    FLEX_THEME["colors"]["surface"],
+                    "#ECE8F6",
+                    FLEX_THEME["colors"]["background"],
+                    *route_tints,
+                }
                 assert card["header"]["backgroundColor"] in allowed
                 assert card["header"]["paddingAll"] == "24px"
                 heading = card["header"]["contents"][0]
@@ -183,7 +188,13 @@ async def test_global_theme_changes_reach_all_builders_templates_and_cached_menu
                     heading = heading["contents"][0]
                 assert heading["size"] in {"xl", "sm"}
                 assert card["body"]["paddingAll"] == "24px"
-                assert card["styles"]["body"]["backgroundColor"] == "#F6F4FA"
+                assert card["styles"]["body"]["backgroundColor"] == (
+                    FLEX_THEME["colors"]["surface"]
+                    if sample["id"].startswith(
+                        ("transport-bike", "transport-city", "transport-coach")
+                    )
+                    else "#F6F4FA"
+                )
                 # 系統訊息、公車說明泡泡與新手任務進度用較窄的 notice_size
                 if sample["id"] not in {"system", "bus-none", "quest"}:
                     assert card["size"] == "giga"

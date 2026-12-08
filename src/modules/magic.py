@@ -9,6 +9,7 @@ from linebot.v3.messaging import (
 )
 
 from src.app.handlers.command_handler import command_handler
+from src.core.locale import ui
 from templates.messages.friend_message import friend_message
 
 
@@ -28,7 +29,12 @@ from templates.messages.friend_message import friend_message
 )
 @command_handler.add_command("分享狗狗情報員|分享給好友|新增情報員好友")
 def share_template(event):
-    return [TextMessage(text="汪！歡迎分享給更多朋友認識我！"), friend_message()]
+    return [
+        TextMessage(
+            text=ui("汪！歡迎分享給更多朋友認識我！", "Share the campus assistant with a friend!")
+        ),
+        friend_message(),
+    ]
 
 
 @command_handler.add_command_with_menu(
@@ -48,7 +54,8 @@ def share_template(event):
 def joke_response(event):
     with open("data/anecdotes.json", encoding="utf-8") as f:
         anecdotes_data = json.load(f)
-        anecdote = random.choice(anecdotes_data)["content"]
+        field = ui("content", "content_en")
+        anecdote = random.choice([entry[field] for entry in anecdotes_data if field in entry])
     return [
         TextMessage(
             text=anecdote,
@@ -56,14 +63,16 @@ def joke_response(event):
                 items=[
                     QuickReplyItem(
                         action=PostbackAction(
-                            label="再一個！",
+                            label=ui("再一個！", "Another story"),
                             data="@神奇海螺/笑一下",
-                            displayText="再一個！",
+                            displayText=ui("再一個！", "Another story"),
                         ),
                     ),
                     QuickReplyItem(
                         action=PostbackAction(
-                            label="回到選單", data="@神奇海螺", displayText="回到選單"
+                            label=ui("回到選單", "Back to menu"),
+                            data="@神奇海螺",
+                            displayText=ui("回到選單", "Back to menu"),
                         ),
                     ),
                 ]
@@ -87,5 +96,22 @@ def joke_response(event):
     ],
 )
 def fortune(event):
-    random_fortune = random.choice(["大吉", "中吉", "小吉", "吉", "末吉", "凶", "大凶"])
-    return [TextMessage(text=f"今天你的運勢是：{random_fortune}！")]
+    random_fortune = random.choice(
+        ui(
+            ["大吉", "中吉", "小吉", "吉", "末吉", "凶", "大凶"],
+            [
+                "Excellent luck",
+                "Very good luck",
+                "A little luck",
+                "Good luck",
+                "Luck to come",
+                "Bad luck",
+                "Very bad luck",
+            ],
+        )
+    )
+    return [
+        TextMessage(
+            text=ui(f"今天你的運勢是：{random_fortune}！", f"Your fortune today: {random_fortune}!")
+        )
+    ]

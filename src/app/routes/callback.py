@@ -21,8 +21,10 @@ from linebot.v3.webhooks import (
 from log import logger
 from src.app.background import BackgroundWrites
 from src.app.handlers.command_handler import command_handler
+from src.app.handlers.postbacks import decode, reply_language
 from src.application.models.identity import AccountDisabledError
 from src.application.services.usage_stats import FOLLOW, MESSAGE, POSTBACK, UNFOLLOW
+from src.core.locale import current_locale
 from templates.messages import open_web_chat
 from templates.messages.onboarding_message import welcome_messages
 
@@ -98,11 +100,19 @@ async def handle_callback(request: Request):
         ) as error:
             logger.error("Webhook event failed: {}", type(error).__name__)
             if getattr(event, "reply_token", None):
+                data = getattr(getattr(event, "postback", None), "data", "") or getattr(
+                    getattr(event, "message", None), "text", ""
+                )
+                error_text = (
+                    "Something went wrong. Please try again."
+                    if reply_language(data) == "en"
+                    else "處理訊息時發生錯誤，請稍後再試。"
+                )
                 try:
                     await state.messaging_api.reply_message(
                         ReplyMessageRequest(
                             reply_token=event.reply_token,
-                            messages=[TextMessage(text="處理訊息時發生錯誤，請稍後再試。")],
+                            messages=[TextMessage(text=error_text)],
                         )
                     )
                 except (ApiException, ClientError, TimeoutError) as reply_error:
@@ -114,9 +124,12 @@ async def handle_callback(request: Request):
 
 async def run_command(text: str, user_id: str | None, state, writes: BackgroundWrites):
     """執行 `@` 指令；模組在 Firestore 被停用時回固定訊息，並非同步累計模組的使用總數。"""
-    module = command_handler.parse_command(text)[0]
+    module, _, name, params = command_handler.parse_command(text)
+    lang = params.get("lang", "en" if name == "transport" else current_locale.get())
     if module and not await state.module_registry.is_enabled(module):
-        return MODULE_DISABLED_MESSAGE
+        return (
+            "This feature is temporarily unavailable." if lang == "en" else MODULE_DISABLED_MESSAGE
+        )
     if module:
         writes.spawn(state.usage_stats.record_module(module), "usage_stats")
 
@@ -142,7 +155,7 @@ async def handle_message(event: MessageEvent, state, user_id, writes):
     count(state, writes, MESSAGE)
 
     if message_text.strip().lower() in HELP_KEYWORDS:
-        message_text = f"{command_handler.command_prefix}說明"
+        message_text = "@說明 lang=en" if message_text.strip().lower() == "help" else "@說明"
 
     if message_text.startswith(command_handler.command_prefix):
         if event.source.type == "user":
@@ -191,13 +204,29 @@ async def handle_postback(event: PostbackEvent, state, user_id, writes):
     count(state, writes, POSTBACK)
     postback_data = event.postback.data
     reply_token = event.reply_token
-    if postback_data in RICH_MENU_SWITCH_DATA:
-        return
-
     messages = None
-
-    if postback_data.startswith(command_handler.command_prefix):
+    switch = (event.postback.params or {}).get("status")
+    if postback_data in RICH_MENU_SWITCH_DATA or postback_data in {"menu-main-en", "menu-more-en"}:
+        if switch in {None, "SUCCESS"}:
+            return
+        messages = (
+            "Menu switch failed. Please try again."
+            if postback_data.endswith("-en")
+            else "選單切換失敗，請再試一次。"
+        )
+    elif postback_data.startswith(command_handler.command_prefix):
         messages = await run_command(postback_data, user_id, state, writes)
+    else:
+        try:
+            command = decode(postback_data)
+        except ValueError:
+            messages = (
+                "Invalid button. Please reopen the menu."
+                if reply_language(postback_data) == "en"
+                else "按鈕資料無效，請重新開啟選單。"
+            )
+        else:
+            messages = await run_command(command, user_id, state, writes)
     if isinstance(messages, str):
         messages = [TextMessage(text=messages)]
 

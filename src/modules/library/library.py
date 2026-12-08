@@ -15,6 +15,7 @@ from linebot.v3.messaging import (
 )
 
 from src.app.handlers.command_handler import command_handler
+from src.core.locale import ui
 from src.utils import nthuapi
 from templates.messages.flex_theme import bubble, carousel_message, text
 from templates.messages.library_message import library_info_bubble, library_space_bubble
@@ -45,12 +46,22 @@ LIBRARY_API_ENDPOINT = "/libraries"
 async def lib_space_flex_message(event):
     data = await nthuapi.get(LIBRARY_API_ENDPOINT + "/spaces", cache=False)
     if not data:
-        return [TextMessage(text="目前沒有圖書館空間資料，請稍後再試")]
+        return [
+            TextMessage(
+                text=ui(
+                    "目前沒有圖書館空間資料，請稍後再試",
+                    "Space availability is unavailable. Please try again.",
+                )
+            )
+        ]
     # 讀取並渲染 Jinja 模板
     template = env.get_template("library_space.json.jinja")
     flex_template_str = template.render(spaces=data)
     flex_template = json.loads(flex_template_str)
-    result = FlexMessage(alt_text="圖書館空間現況", contents=FlexContainer.from_dict(flex_template))
+    result = FlexMessage(
+        alt_text=ui("圖書館空間現況", "Library space availability"),
+        contents=FlexContainer.from_dict(flex_template),
+    )
     return [result]
 
 
@@ -76,11 +87,11 @@ def rss_news_menu(event):  # 這個函數只是為了創建菜單，實際消息
 async def rss(event):
     rss_type = event.params.get("type", "news")
     if rss_type not in {"news", "eresources", "exhibit", "branches"}:
-        return [TextMessage(text="未知的圖書館消息分類")]
+        return [TextMessage(text=ui("未知的圖書館消息分類", "Unknown news category."))]
     try:
         page_num = max(1, int(event.params.get("page", 1)))
     except TypeError, ValueError:
-        return [TextMessage(text="頁碼必須是整數")]
+        return [TextMessage(text=ui("頁碼必須是整數", "Enter a valid page number."))]
     return await lib_news_message(rss_type, page_num)
 
 
@@ -88,9 +99,16 @@ async def lib_news_message(rss, page_num):
     data = await nthuapi.get(LIBRARY_API_ENDPOINT + "/rss/" + rss)
     template_list = []
     result = libxmltemplate(data=data, page_num=int(page_num))
-    alttext = "清華圖書館資訊系統"
+    alttext = ui("清華圖書館資訊系統", "NTHU Library")
     if not result:
-        return [TextMessage(text="這一頁沒有圖書館消息，請回到選單重新查詢")]
+        return [
+            TextMessage(
+                text=ui(
+                    "這一頁沒有圖書館消息，請回到選單重新查詢",
+                    "No news on this page. Reopen the library menu.",
+                )
+            )
+        ]
 
     template_list.append(
         carousel_message(
@@ -100,14 +118,21 @@ async def lib_news_message(rss, page_num):
         )
     )
     if len(result) != 10:
-        title = "要回到第一頁嗎？"
-        description = f"你目前在第 {page_num} 頁，但沒有更多頁數了，要回到第一頁嗎？"
-        page_action = PostbackAction(label="回到第一頁", data=f"@圖書館/rss type={rss} page=1")
-    else:
-        title = "要查看下一頁嗎？"
-        description = f"你目前在第 {page_num} 頁，要查看下一頁嗎？"
+        title = ui("要回到第一頁嗎？", "Return to the first page?")
+        description = ui(
+            f"你目前在第 {page_num} 頁，但沒有更多頁數了，要回到第一頁嗎？",
+            f"Page {page_num} is the last page.",
+        )
         page_action = PostbackAction(
-            label="查看下一頁", data=f"@圖書館/rss type={rss} page={page_num + 1}"
+            label=ui("回到第一頁", "First page"), data=f"@圖書館/rss type={rss} page=1"
+        )
+    else:
+        title = ui("要查看下一頁嗎？", "Read the next page?")
+        description = ui(
+            f"你目前在第 {page_num} 頁，要查看下一頁嗎？", f"You are on page {page_num}."
+        )
+        page_action = PostbackAction(
+            label=ui("查看下一頁", "Next page"), data=f"@圖書館/rss type={rss} page={page_num + 1}"
         )
     template_list.append(
         FlexMessage(
@@ -118,7 +143,9 @@ async def lib_news_message(rss, page_num):
                     [text(description)],
                     [
                         page_action.to_dict(),
-                        PostbackAction(label="回到首頁", data="@圖書館").to_dict(),
+                        PostbackAction(
+                            label=ui("回到首頁", "Library menu"), data="@圖書館"
+                        ).to_dict(),
                     ],
                 )
             ),
@@ -134,8 +161,8 @@ def convert_datetime_string(datetime_string):
         try:
             datetime_obj = datetime.datetime.fromisoformat(datetime_string)
         except TypeError, ValueError:
-            return "未知"
-    return datetime_obj.strftime("%Y 年 %m 月 %d 日")
+            return ui("未知", "Unknown")
+    return datetime_obj.strftime(ui("%Y 年 %m 月 %d 日", "%Y-%m-%d"))
 
 
 def libxmltemplate(data, page_num=1):
@@ -157,10 +184,10 @@ def libxmltemplate(data, page_num=1):
         col = CarouselColumn(
             thumbnail_image_url=thumbnail_image_url,
             title=title,
-            text="發佈日期： " + published_date,
+            text=ui("發佈日期： ", "Published: ") + published_date,
             actions=[
                 URIAction(
-                    label="更多資訊",
+                    label=ui("更多資訊", "Read more"),
                     uri=item.get("link") or "https://www.lib.nthu.edu.tw/",
                 )
             ],

@@ -165,7 +165,7 @@ gcloud secrets versions disable <舊版本號> --secret=<name> --project=<PROJEC
 5. 依上一節加入必要的 Secret 值，再跑一次 bootstrap（同樣帶上 `LIFF_ID`；TDX 開啟時也包含兩個 TDX Secret）。
 6. `ALERT_EMAIL=... bash infra/monitoring.sh infra/environments/prod.conf`，並把外部 ping 服務指向 prod 的 `/ping`
 7. 確認 bootstrap 印出的服務網址與 `prod.conf` 的 `API_ORIGIN` 相同；在 GitHub repo 設定印出的兩個 variables（`..._PROD`），以及 `LIFF_ID_PROD`。
-8. LINE Developers：Webhook URL 設為 `<服務網址>/callback`、開啟 Use webhook；LIFF Endpoint URL 設為 `https://chat.nthusa.tw/`（網域生效前用 `https://nthusa-chatbot-prod.web.app/`）；用正式 bot 的 token 部署 rich menu（`uv run python -m scripts.rich_menu`）。
+8. LINE Developers：Webhook URL 設為 `<服務網址>/callback`、開啟 Use webhook；LIFF Endpoint URL 設為 `https://chat.nthusa.tw/`（網域生效前用 `https://nthusa-chatbot-prod.web.app/`）；用正式 bot 的 token 部署 rich menu（`uv run python -m scripts.rich_menu --apply <新的回滾記錄路徑>`）。
 9. 依[分支與發版](../docs/development.md#分支與發版)打第一個版本 tag，觸發 API 與前端的第一次部署，再用 `/ping` 和 LINE 實測。
 
 ## 把 staging 校正到同一套設定

@@ -22,6 +22,7 @@ from templates.messages.bus_message import (
     message_language,
     runs_today,
     short_stop,
+    shuttle_resources,
     tr,
 )
 
@@ -32,7 +33,7 @@ API_FETCH_LIMIT = 30
 TZ = timezone(timedelta(hours=8))
 DIRECTION_NAMES = {"up": "上山", "down": "下山", "all": "雙向"}
 DIRECTION_NAMES_EN = {"up": "Uphill", "down": "Downhill", "all": "All directions"}
-DAY_NAMES = {"current": "即時", "weekday": "平日", "weekend": "假日"}
+DAY_NAMES = {"current": "今日", "weekday": "平日", "weekend": "假日"}
 
 
 def _stop_arrivals(schedules: list[dict], stop_name: str) -> list[dict]:
@@ -115,10 +116,32 @@ def bus_menu(event, *, expanded: bool | None = None):
     lang = message_language(event)
     return [
         FlexMessage(
-            alt_text=tr(lang, "公車：動態查詢、最新資訊、路線圖", "Transport and shuttle menu"),
+            alt_text=(
+                tr(lang, "校園交通", "Transport")
+                if expanded
+                else tr(lang, "校園接駁車", "Campus Shuttle")
+            ),
             contents=FlexContainer.from_dict(bus_menu_bubble(expanded=expanded, lang=lang)),
         )
     ]
+
+
+@command_handler.add_command("接駁車")
+def shuttle_menu(event):
+    messages = select_route(event)
+    lang = message_language(event)
+    resources = [
+        *shuttle_resources(lang),
+        {
+            "type": "postback",
+            "label": tr(lang, "返回交通", "Transport menu"),
+            "data": f"@公車 lang={lang}",
+        },
+    ]
+    messages[0].quick_reply.items.extend(
+        QuickReplyItem.from_dict({"action": resource}) for resource in resources
+    )
+    return messages
 
 
 @command_handler.add_command("語言")
@@ -158,7 +181,6 @@ def select_route(event):
                     data="@公車/選擇站點 direction=up"
                     + preserved
                     + (" lang=en" if lang == "en" else ""),
-                    displayText=tr(lang, "我要上山", "Go uphill"),
                 )
             ),
             QuickReplyItem(
@@ -171,7 +193,6 @@ def select_route(event):
                     data="@公車/選擇站點 direction=down"
                     + preserved
                     + (" lang=en" if lang == "en" else ""),
-                    displayText=tr(lang, "我要下山", "Go downhill"),
                 )
             ),
         ]
@@ -355,7 +376,7 @@ async def query_stop_bus(event):
 
     day_name = (
         {
-            "current": "Live",
+            "current": "Today",
             "weekday": "Weekday",
             "weekend": "Weekend",
         }[query_params["day"]]
@@ -379,14 +400,12 @@ async def query_stop_bus(event):
                     action=PostbackAction(
                         label=tr(lang, "🔁 重新整理", "🔁 Refresh"),
                         data=refresh_data,
-                        displayText=tr(lang, "重新整理動態公車查詢", "Refresh shuttle arrivals"),
                     )
                 ),
                 QuickReplyItem(
                     action=PostbackAction(
                         label=tr(lang, "🚍 重新選擇方向", "🚍 Change direction"),
                         data="@公車/動態公車查詢" + (" lang=en" if lang == "en" else ""),
-                        displayText=tr(lang, "重新選擇方向", "Change direction"),
                     )
                 ),
                 QuickReplyItem(
@@ -395,14 +414,12 @@ async def query_stop_bus(event):
                         data="@公車/選擇站點 direction="
                         + direction
                         + (" lang=en" if lang == "en" else ""),
-                        displayText=tr(lang, "重新選擇站點", "Change stop"),
                     )
                 ),
                 QuickReplyItem(
                     action=PostbackAction(
                         label=tr(lang, "🚍 回到選單", "🚍 Main menu"),
                         data="@公車/語言 lang=" + lang,
-                        displayText=tr(lang, "回到選單", "Main menu"),
                     )
                 ),
             ]

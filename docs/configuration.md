@@ -59,14 +59,22 @@ staging / prod 各自注入 LIFF ID 與金鑰，不寫進 repo；更換 LIFF app
 
 ## Rich Menu
 
-Rich Menu 不在啟動時建立；更新選單請執行：
+在 repo 根目錄執行本機計畫，檢查四張 PNG（2500 × 1000）、熱區、功能 payload、LIFF URL 與原生切換 alias。指定目標環境的 `LIFF_ID` 可預覽實際 URL。
 
-```powershell
+```sh
 uv run python -m scripts.rich_menu
 ```
 
-需要該環境的 `LINE_CHANNEL_ACCESS_TOKEN` 與 `LIFF_ID`（環境變數或 `.env`）。
-**這會取代現有選單**，執行前確認 `data/richmenu/menu-main.png`、`data/richmenu/menu-more.png` 都正確。
+繁中使用既有 `menu-main`、`menu-more`，英文使用 `menu-main-en`、`menu-more-en`。每個 alias 對應 `data/richmenu/<alias>.png`。切換成功保持靜默；失敗時聊天室提供可讀提示。功能 postback 以 `v=1&a=transport.open&lang=en` 等格式呼叫同一個 dispatcher。語言跟隨該次按鈕操作，未綁定帳號也可使用，歷史按鈕不會變更使用者目前的 Rich Menu。
+
+上線時先發布支援新版 postback 的 webhook，再設定該 LINE 頻道的 `LINE_CHANNEL_ACCESS_TOKEN` 與 `LIFF_ID`，指定全新的本機 journal 路徑。以下兩個指令分別用於套用及必要時回滾：
+
+```sh
+uv run python -m scripts.rich_menu --apply /private/path/staging-menu.json
+uv run python -m scripts.rich_menu --rollback /private/path/staging-menu.json
+```
+
+腳本先建立四張選單並上傳全部圖檔，記錄先前 aliases、預設及新 ID，才逐一切換 alias，最後設繁中常用為預設。上傳階段失敗時舊入口仍可用；切換中途失敗使用同一份 journal 回滾。保留 journal 與原選單，既有個別綁定仍指向原 ID，可透過原生頁籤切到更新後的 alias。後續需逐批遷移個別綁定並確認完成，才可另行清理舊選單。不同頻道分開保存 journal。
 
 ## LINE 交通資訊
 
@@ -76,9 +84,9 @@ uv run python -m scripts.rich_menu
 Cloud Build 只更新映像，兩個服務的環境設定各自維護。
 
 TDX 請求逾時上限為 5 秒（含取 token，各 HTTP 階段上限 3 秒）。
-後端在記憶體保存有效的 token 及一小時的 YouBike 站位資料。
+後端在記憶體保存有效的 token 及一小時的靜態路線及 YouBike 站位資料。
 每次查詢都重新取到站及車位，來源時間超過五分鐘或缺漏時顯示無即時資料。
 `@公車`、`@公車/交通`、`@公車/transport` 共用同一套雙語選單。
-YouBike 的全部站點以三張可左右滑動的站卡呈現，不合併成單站表格。
+YouBike 三站共用一張可借／可還表格，舊單站入口保留。
 若 TDX 未設定、暫時無法連線或已達額度，LINE 卡片仍提供官方連結。
 發布前逐項確認[交通資訊發布檢查](campus-api.md#發布檢查)。

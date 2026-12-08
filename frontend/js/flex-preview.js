@@ -79,9 +79,9 @@
       throw new Error(`Unsupported Flex component: ${node.type}`);
     }
     decorate(element, node);
-    if (node.type === "button" && node.style === "primary") {
+    if (node.type === "button" && ["primary", "secondary"].includes(node.style)) {
       element.style.backgroundColor = node.color;
-      element.style.color = "#FFFFFF";
+      element.style.color = node.style === "primary" ? "#FFFFFF" : "inherit";
     }
     if (node.action && node.type !== "button") {
       const link = document.createElement("button");
