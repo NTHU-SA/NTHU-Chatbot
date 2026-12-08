@@ -9,7 +9,7 @@
 | 設定檔 | `infra/environments/staging.conf` | `infra/environments/prod.conf` |
 | GCP 專案 | `nthusa-chatbot` | `nthusa-chatbot`（同一個） |
 | Firestore 資料庫 | `(default)` | `prod` |
-| Secret | `openai-api-key`、`line-channel-secret`、`line-channel-access-token` | 同名加 `-prod` |
+| Secret | `openai-api-key`、`line-channel-secret`、`line-channel-access-token`；啟用 TDX 時另有 `tdx-client-id`、`tdx-client-secret` | 同名加 `-prod` |
 | Service accounts | `nthu-chatbot`、`nthu-chatbot-deployer`、`nthu-chatbot-hosting` | `nthu-chatbot-prod`、`nthu-chatbot-prod-deployer`、`nthu-chatbot-prod-hosting` |
 | WIF pool（GitHub Actions 部署前端） | `github-actions`（只信任 `refs/heads/main`） | `github-actions-prod`（只信任 `refs/tags/v*`） |
 | 部署來源 | `NTHU-SA/NTHU-Chatbot` 合併進 `main` | `NTHU-SA/NTHU-Chatbot` 的版本 tag `vX.Y.Z` |
@@ -46,7 +46,7 @@ LINE 的 ID 和金鑰都依環境注入，repo 裡的設定檔不含任何 LINE 
 |---|---|---|
 | `LIFF_ID`（後端，聊天室按鈕的網址） | 該環境 Cloud Run 的環境變數 | 第一次建立或更換 LIFF app 時：`LIFF_ID=... bash infra/bootstrap.sh infra/environments/<env>.conf`；之後重跑 bootstrap 不帶這個變數會沿用服務上的值 |
 | `LIFF_ID`（前端 `config.json`） | GitHub repo variable `LIFF_ID_STAGING` / `LIFF_ID_PROD` | `gh variable set LIFF_ID_<ENV> -R NTHU-SA/NTHU-Chatbot --body <LIFF ID>`；沒設定時 CI 跳過前端部署。手動部署（`deploy_frontend.sh`）沒給 `LIFF_ID` 時讀 Cloud Run 上的值 |
-| channel secret、access token | Secret Manager（prod 的名稱加 `-prod`） | 用 stdin 加入（見下方「加入 Secret 值」） |
+| channel secret、access token、TDX client credentials | Secret Manager（prod 的名稱加 `-prod`） | 用 stdin 加入（見下方「加入 Secret 值」） |
 
 更換 LIFF app 時後端與前端要一起換。登入不用 LIFF 的 id_token，後端不需要 LINE Login channel ID。
 
@@ -118,11 +118,11 @@ Windows 上如果 `python` 不是正確的直譯器，可以加 `PYTHON=.venv/Sc
 
    | SA | 權限 |
    |---|---|
-   | `nthu-chatbot`（執行期） | `datastore.user`；三個 Secret **個別**授予 `secretAccessor` |
+   | `nthu-chatbot`（執行期） | `datastore.user`；必要的 Secret **逐一**授予 `secretAccessor` |
    | `nthu-chatbot-deployer`（Cloud Build） | `run.developer`、`logging.logWriter`、只限該 AR repo 的 `artifactregistry.writer`、只能代理執行期 SA 的 `iam.serviceAccountUser` |
 
 5. GitHub Actions 部署前端用的 Workload Identity Federation：provider 只信任 `GITHUB_OWNER/GITHUB_REPO` 在 `DEPLOY_REF` 上的 workflow（結尾 `*` 為前綴比對，prod 是 `refs/tags/v*`），換到的身分是只有 `firebasehosting.admin` 的 `nthu-chatbot-hosting` SA；不產生任何金鑰。
-6. 建立 Secret（只建容器，不碰值）；任何 Secret 還沒有值時會停下來。
+6. 建立 Secret（只建容器，不碰值）；任何必要 Secret 還沒有值時會停下來。`TRANSPORT_ENABLED=true` 時，也會建立並檢查 TDX 兩個 Secret。
 7. 建立或更新 Cloud Run 服務：環境變數（含 `CORS_ALLOWED_ORIGINS` = Hosting 的兩個預設網域）、Secret 掛載、`--timeout=180 --concurrency=40 --cpu-boost`、`min-instances=0`，並開放公開呼叫（webhook 與 API 自己驗證簽章和 Auth0 access token）。
 8. 建立或校正 Cloud Build trigger（`deploy-<service>`）：conf 的 `BRANCH_REGEX`（staging）或 `TAG_REGEX`（prod）擇一、`BUILD_CONFIG`（預設 `cloudbuild.yaml`）、substitutions，使用部署 SA。
 9. 最後印出要設定的 GitHub repo variables（`GCP_WIF_PROVIDER_<ENV>`、`GCP_HOSTING_SA_<ENV>`，不是機密）。設定後 CI 才會部署前端，沒設定時該 job 會略過。
@@ -145,6 +145,9 @@ SUFFIX=-prod
 read -rsp "openai-api-key: " v && printf %s "$v" | gcloud secrets versions add openai-api-key$SUFFIX --project=nthusa-chatbot --data-file=- ; unset v
 read -rsp "line-channel-secret: " v && printf %s "$v" | gcloud secrets versions add line-channel-secret$SUFFIX --project=nthusa-chatbot --data-file=- ; unset v
 read -rsp "line-channel-access-token: " v && printf %s "$v" | gcloud secrets versions add line-channel-access-token$SUFFIX --project=nthusa-chatbot --data-file=- ; unset v
+# 只在該環境設定 TRANSPORT_ENABLED=true 時需要
+read -rsp "tdx-client-id: " v && printf %s "$v" | gcloud secrets versions add tdx-client-id$SUFFIX --project=nthusa-chatbot --data-file=- ; unset v
+read -rsp "tdx-client-secret: " v && printf %s "$v" | gcloud secrets versions add tdx-client-secret$SUFFIX --project=nthusa-chatbot --data-file=- ; unset v
 ```
 
 這幾行要在**自己的終端機**執行（需要互動輸入）。Git Bash 請用 **Shift+Insert** 或右鍵貼上：Ctrl+V 只會輸入一個看不見的控制字元。輪替金鑰時加新版本，再把舊版本 disable：
@@ -159,7 +162,7 @@ gcloud secrets versions disable <舊版本號> --secret=<name> --project=<PROJEC
 2. 在 LINE Developers 的**正式 Provider** 建立 Messaging API 與 LINE Login channel；LINE Login 底下建立 LIFF app。記下 LIFF ID（不寫進 repo，見「LINE 頻道設定」）。
 3. Cloud Build 已連結 `NTHU-SA/NTHU-Chatbot`（staging 用的同一個連結）。
 4. `LIFF_ID=<正式 LIFF ID> bash infra/bootstrap.sh infra/environments/prod.conf`：第一次會停在 Secret 沒有值的那一步。
-5. 依上一節加入三個 Secret 值，再跑一次 bootstrap（同樣帶上 `LIFF_ID`）。
+5. 依上一節加入必要的 Secret 值，再跑一次 bootstrap（同樣帶上 `LIFF_ID`；TDX 開啟時也包含兩個 TDX Secret）。
 6. `ALERT_EMAIL=... bash infra/monitoring.sh infra/environments/prod.conf`，並把外部 ping 服務指向 prod 的 `/ping`
 7. 確認 bootstrap 印出的服務網址與 `prod.conf` 的 `API_ORIGIN` 相同；在 GitHub repo 設定印出的兩個 variables（`..._PROD`），以及 `LIFF_ID_PROD`。
 8. LINE Developers：Webhook URL 設為 `<服務網址>/callback`、開啟 Use webhook；LIFF Endpoint URL 設為 `https://chat.nthusa.tw/`（網域生效前用 `https://nthusa-chatbot-prod.web.app/`）；用正式 bot 的 token 部署 rich menu（`uv run python -m scripts.rich_menu`）。
