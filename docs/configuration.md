@@ -70,9 +70,10 @@ uv run python -m scripts.rich_menu
 
 ## LINE 交通資訊
 
-`TRANSPORT_ENABLED` 預設為 `false`。在 staging 設為 `true` 後，
-以 Cloud Run Secret Manager 注入 `TDX_CLIENT_ID` 與 `TDX_CLIENT_SECRET`。
-prod 使用獨立的 TDX key 與 Secret。Cloud Build 只更新映像，兩個服務的設定各自維護。
+`TRANSPORT_ENABLED` 預設為 `false`。staging 的環境設定已設為 `true`，
+`infra/bootstrap.sh` 會把 `tdx-client-id` 與 `tdx-client-secret` 以 Secret Manager 注入
+`TDX_CLIENT_ID` 與 `TDX_CLIENT_SECRET`。prod 啟用時必須使用獨立的 `-prod` Secret。
+Cloud Build 只更新映像，兩個服務的環境設定各自維護。
 
 TDX 請求逾時上限為 5 秒（含取 token，各 HTTP 階段上限 3 秒）。
 後端在記憶體保存有效的 token 及一小時的 YouBike 站位資料。
