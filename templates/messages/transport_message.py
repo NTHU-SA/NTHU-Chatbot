@@ -65,7 +65,9 @@ def comparison(title, rows, *, actions, note="", heading="", columns=(), widths=
                         str(cell),
                         flex=width,
                         size="caption" if columns and not index else "body",
-                        align="end" if i == len(cells) - 1 else "start",
+                        # 第一欄是名稱靠左，其餘都是數值 —— 一律靠右才會對齊成一直行，
+                        # 也不會讓兩個數字被撐開到卡片兩端。
+                        align="start" if i == 0 else "end",
                     )
                     for i, (cell, width) in enumerate(zip(cells, widths, strict=True))
                 ],
@@ -90,14 +92,14 @@ def availability_message(items, *, title, note, actions, lang):
     rows = []
     for item in items:
         name = item["name"]
-        if item["status"] != "live":
+        if item["status"] != "live" and item["message"]:
             name += "\n" + item["message"]
         rows.append((name, item.get("rent", "—"), item.get("return", "—")))
     return comparison(
         title,
         rows,
         columns=(tr(lang, "站點", "Station"), tr(lang, "可借", "Bikes"), tr(lang, "可還", "Docks")),
-        widths=(4, 2, 2),
+        widths=(6, 2, 2),
         actions=actions,
         note=note,
     )
