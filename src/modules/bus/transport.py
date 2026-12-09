@@ -61,10 +61,12 @@ COACH_BOARDING = {
         (("馬偕醫院",), "MacKay Hospital"),
     ),
 }
+# (TDX 站名, 中文顯示, 英文顯示)。三站都在清華大學，校名移到卡片標題，
+# 每一列只留分得出彼此的那幾個字。
 BIKE_STOPS = {
-    "north": ("清華大學(北校門)", "NTHU North Gate"),
-    "delta": ("清華大學(台達館)", "NTHU Delta Building"),
-    "nanda": ("清華大學(南大校區)", "NTHU Nanda Campus"),
+    "north": ("清華大學(北校門)", "北校門", "North Gate"),
+    "delta": ("清華大學(台達館)", "台達館", "Delta Building"),
+    "nanda": ("清華大學(南大校區)", "南大校區", "Nanda Campus"),
 }
 STATUS = {
     1: ("尚未發車", "Not departed"),
@@ -473,12 +475,13 @@ async def bike_results(lang: str, stop: str):
     items = []
     stamps = []
     live = False
-    for zh, en in selected:
-        row = counts.get(ids.get(zh), {})
+    for tdx_name, zh, en in selected:
+        row = counts.get(ids.get(tdx_name), {})
         item = {
             "name": tr(lang, zh, en),
             "status": "unavailable",
-            "message": tr(lang, "無即時資訊", "No live availability"),
+            # 整個來源掛掉時底下的 note 已經說過一次，不必每一列再重複。
+            "message": "" if error else tr(lang, "無即時資訊", "No live availability"),
         }
         stamp = source_time(row, now)
         if row and not stamp and (row.get("UpdateTime") or row.get("SrcUpdateTime")):
@@ -501,7 +504,7 @@ async def bike_results(lang: str, stop: str):
     logger.info("Transport query=bike outcome={}", "ok" if live else "empty")
     return availability_message(
         items,
-        title="YouBike",
+        title=tr(lang, "YouBike · 清華大學站點", "YouBike · NTHU stations"),
         note=error or updated(stamps, lang),
         actions=actions,
         lang=lang,
