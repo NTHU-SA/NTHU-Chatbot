@@ -196,7 +196,7 @@ async def test_global_theme_changes_reach_all_builders_templates_and_cached_menu
                     else "#F6F4FA"
                 )
                 # 系統訊息、公車說明泡泡與新手任務進度用較窄的 notice_size
-                if sample["id"] not in {"system", "bus-none", "quest"}:
+                if sample["id"] not in {"system", "bus-none", "quest", "quest-en"}:
                     assert card["size"] == "giga"
                 else:
                     assert card["size"] == FLEX_THEME["components"]["notice_size"]

@@ -7,17 +7,15 @@
 
 from linebot.v3.messaging import FlexContainer, FlexMessage, TextMessage
 
+from src.app.handlers.postbacks import action_data
+from src.core.locale import message
+
 from .flex_theme import FLEX_THEME, text
 
-TITLE = "清華通"
-PREFIX = "@新手/任務"
-
-# (module id, 清單上的字, 按鈕, 按下去跑的指令)
-# 清單上的字要和指令真正給的東西一致：餐廳沒有「今天有什麼」的指令，所以是逛選單
 TASKS = (
-    ("bus", "查一次校車", "🚌 開始任務 1", "@公車/動態公車查詢"),
-    ("library", "看圖書館剩幾個位子", "📚 開始任務 2", "@圖書館/空間狀況"),
-    ("dining", "逛一次學生餐廳", "🍜 開始任務 3", "@學生餐廳"),
+    ("bus", 1, "🚌", "@公車/動態公車查詢"),
+    ("library", 2, "📚", "@圖書館/空間狀況"),
+    ("dining", 3, "🍜", "@學生餐廳"),
 )
 TASK_BY_MODULE = {task[0]: task for task in TASKS}
 
@@ -37,34 +35,39 @@ def next_task(done: set[str]):
 
 def task_postback(done: set[str], task) -> dict:
     """下一顆按鈕：帶著目前進度，點了就把這個任務加進去。"""
-    module, _label, button, _command = task
-    data = f"{PREFIX} n={module}"
-    if done:
-        data += f" done={encode_done(done)}"
-    return {"type": "postback", "label": button, "data": data, "displayText": button[2:]}
+    module, index, icon, _command = task
+    button = message("onboarding.start", index=index)
+    return action_data(
+        "onboarding.task",
+        f"{icon} {button}",
+        n=module,
+        done=encode_done(done) or None,
+        display_text=button,
+    )
 
 
 def _checklist_lines(done: set[str]) -> list[str]:
-    rows = []
-    for index, (module, label, *_rest) in enumerate(TASKS, 1):
-        tick = "✅" if module in done else "⬜"
-        rows.append(f"{tick} 任務 {index}　{label}")
-    return rows
+    return [
+        ("✅" if module in done else "⬜")
+        + " "
+        + message("onboarding.task", index=index, label=message(f"onboarding.{module}"))
+        for module, index, *_ in TASKS
+    ]
 
 
 def welcome_text(display_name: str | None) -> str:
-    greeting = f"{display_name}，初次見面！ฅ'ω'ฅ" if display_name else "嗨！初次見面 ฅ'ω'ฅ"
-    return (
-        f"{greeting}\n"
-        "我是清華校園情報員，學生會做的校園助手。\n\n"
-        "本汪準備了三個新手任務，每個都試一次就是清華通了 👇\n"
-        "其他功能都在下方選單。"
+    greeting = (
+        message("onboarding.greeting_named", name=display_name)
+        if display_name
+        else message("onboarding.greeting")
     )
+    return greeting + "\n" + message("onboarding.welcome")
 
 
 def progress_message(done: set[str]) -> FlexMessage:
     return FlexMessage(
-        alt_text="新手任務進度", contents=FlexContainer.from_dict(progress_card(done))
+        alt_text=message("onboarding.progress"),
+        contents=FlexContainer.from_dict(progress_card(done)),
     )
 
 
@@ -85,7 +88,7 @@ def progress_card(done: set[str]) -> dict:
     """
     task = next_task(done)
     remaining = len(TASKS) - len(done)
-    cheer = {2: "還有兩個，加油 ฅ'ω'ฅ", 1: "最後一個了！"}.get(remaining, "")
+    cheer = {2: "onboarding.two_left", 1: "onboarding.one_left"}.get(remaining)
     rows = [
         {
             **text(line, weight="bold" if line.startswith("✅") else "regular"),
@@ -94,7 +97,7 @@ def progress_card(done: set[str]) -> dict:
         for line in _checklist_lines(done)
     ]
     if cheer:
-        rows.append(text(cheer, size="caption", color="muted", margin="md"))
+        rows.append(text(message(cheer), size="caption", color="muted", margin="md"))
     card = {
         "type": "bubble",
         "size": FLEX_THEME["components"]["notice_size"],
@@ -103,7 +106,7 @@ def progress_card(done: set[str]) -> dict:
             "layout": "vertical",
             "paddingAll": FLEX_THEME["spacing"]["header"],
             "backgroundColor": FLEX_THEME["colors"]["tint"],
-            "contents": [text("新手任務", size="title", weight="bold")],
+            "contents": [text(message("onboarding.title"), size="title", weight="bold")],
         },
         "body": {
             "type": "box",
@@ -139,9 +142,4 @@ def progress_card(done: set[str]) -> dict:
 
 def reward_text() -> str:
     """任務按鈕是 postback，拿不到顯示名稱，所以稱「你」。"""
-    return (
-        "🎉 三個任務都試過一次了！\n\n"
-        "本汪授予你稱號：\n"
-        f"🎓 {TITLE}\n\n"
-        "從今天起，校園大小事問本汪就對了。"
-    )
+    return message("onboarding.reward")

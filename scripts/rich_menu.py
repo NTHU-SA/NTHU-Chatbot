@@ -4,7 +4,9 @@ import argparse
 import json
 import os
 import struct
+import tempfile
 from pathlib import Path
+from uuid import uuid4
 
 from dotenv import load_dotenv
 from linebot.v3.messaging import (
@@ -18,7 +20,7 @@ from linebot.v3.messaging import (
     UpdateRichMenuAliasRequest,
 )
 
-from src.app.handlers.postbacks import decode, encode
+from src.app.handlers.postbacks import action_data, decode
 from templates.messages import liff_url
 
 load_dotenv()
@@ -69,15 +71,15 @@ def menu(page, lang):
                 "type": "richmenuswitch",
                 "label": en if lang == "en" else zh,
                 "richMenuAliasId": target,
-                "data": target,
+                "data": f"{target}&from={lang}",
             },
         )
     for zh, en, key, bounds in PAGES[page]:
         label = en if lang == "en" else zh
         action = (
-            {"type": "uri", "uri": liff_url(LIFF_ID)}
+            {"type": "uri", "uri": liff_url(LIFF_ID, lang=lang)}
             if key == "liff"
-            else {"type": "postback", "data": encode(key, lang)}
+            else action_data(key, label, lang=lang)
         )
         area(bounds, action | {"label": label})
     name = alias(page, lang)
@@ -100,9 +102,12 @@ rich_menu_list = [menu(page, lang) for lang in ("zh", "en") for page in PAGES]
 
 
 def validate():
+    if not LIFF_ID.strip():
+        raise ValueError("LIFF_ID is required for the Rich Menu plan")
     aliases = {alias(page, lang) for page in PAGES for lang in ("en", "zh")}
     for item in rich_menu_list:
         image = item["richmenu_image"].read_bytes()
+        lang = "en" if item["richmenu_alias"].endswith("-en") else "zh"
         if (
             image[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
             or struct.unpack(">II", image[16:24]) != SIZE
@@ -124,11 +129,15 @@ def validate():
             rects.append(rect)
             a = area.action
             if a.type == "postback":
-                decode(a.data)
+                if decode(a.data).lang != lang:
+                    raise ValueError("Invalid postback locale")
             elif a.type == "richmenuswitch":
-                if a.data != a.rich_menu_alias_id or a.data not in aliases:
+                if (
+                    a.rich_menu_alias_id not in aliases
+                    or a.data != f"{a.rich_menu_alias_id}&from={lang}"
+                ):
                     raise ValueError("Invalid switch")
-            elif a.type != "uri" or a.uri != liff_url(LIFF_ID):
+            elif a.type != "uri" or a.uri != liff_url(LIFF_ID, lang=lang):
                 raise ValueError("Invalid action")
     if {m["richmenu_alias"] for m in rich_menu_list} != aliases or len(rich_menu_list) != 4:
         raise ValueError("Missing menu")
@@ -161,46 +170,80 @@ def point(api, name, current, target):
         )
 
 
+def save_journal(journal, record):
+    """Keep the preceding valid record if writing a new checkpoint fails."""
+    with tempfile.NamedTemporaryFile(mode="w", dir=journal.parent, delete=False) as file:
+        temporary = Path(file.name)
+        try:
+            json.dump(record, file, indent=2)
+            file.flush()
+            os.fsync(file.fileno())
+            os.replace(temporary, journal)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def restore(api, journal, current):
+    record = json.loads(journal.read_text())
+    before, new = record["before"], record["new"]
+    migration = record.get("migration")
+    missing = before["aliases"].keys() - new.keys()
+    if migration and missing:
+        # A create may succeed server-side before its response reaches the script.
+        names = {f"{key}:{migration}": key for key in missing}
+        for menu in api.get_rich_menu_list().richmenus:
+            if menu.name in names:
+                new[names[menu.name]] = menu.rich_menu_id
+        save_journal(journal, record)
+    if any(
+        value not in (before["aliases"][k], new.get(k) or before["aliases"][k])
+        for k, value in current["aliases"].items()
+    ) or current["default"] not in (before["default"], new.get("menu-main") or before["default"]):
+        raise ValueError("Channel state differs from migration journal")
+    for key, previous in before["aliases"].items():
+        point(api, key, current["aliases"][key], previous)
+    if current["default"] != before["default"]:
+        if before["default"]:
+            api.set_default_rich_menu(before["default"])
+        else:
+            api.cancel_default_rich_menu()
+
+
 def set_rich_menu(journal=None, *, rollback=False):
     if not rollback:
         validate()
-    if not configuration.access_token or (not LIFF_ID and not rollback) or not journal:
-        raise ValueError("A journal path, LINE_CHANNEL_ACCESS_TOKEN and LIFF_ID are required")
+    if not configuration.access_token or not journal:
+        raise ValueError("A journal path and LINE_CHANNEL_ACCESS_TOKEN are required")
     with ApiClient(configuration) as client:
         api = MessagingApi(client)
         current = snapshot(api)
         if rollback:
-            record = json.loads(journal.read_text())
-            before, new = record["before"], record["new"]
-            # Refuse to overwrite a subsequent migration or another channel.
-            if any(
-                value not in (before["aliases"][k], new[k])
-                for k, value in current["aliases"].items()
-            ) or current["default"] not in (before["default"], new["menu-main"]):
-                raise ValueError("Channel state differs from migration journal")
-            for k, v in before["aliases"].items():
-                point(api, k, current["aliases"][k], v)
-            if current["default"] != before["default"]:
-                if before["default"]:
-                    api.set_default_rich_menu(before["default"])
-                else:
-                    api.cancel_default_rich_menu()
+            restore(api, journal, current)
             return
-        with journal.open("x") as file:
-            new = {}
-            blob = MessagingApiBlob(client)
-            for m in rich_menu_list:
-                mid = api.create_rich_menu(m["richmenu_content"]).rich_menu_id
-                blob.set_rich_menu_image(
-                    mid,
-                    body=m["richmenu_image"].read_bytes(),
-                    _headers={"Content-Type": "image/png"},
-                )
-                new[m["richmenu_alias"]] = mid
-            json.dump({"before": current, "new": new}, file, indent=2)
-        for k, v in new.items():
-            point(api, k, current["aliases"][k], v)
-        api.set_default_rich_menu(new["menu-main"])
+
+        record = {"before": current, "new": {}, "uploaded": [], "migration": uuid4().hex}
+        # Reserve the path and persist previous state before creating anything on LINE.
+        with open(journal, "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:
+            json.dump(record, file, indent=2)
+            file.flush()
+            os.fsync(file.fileno())
+        blob = MessagingApiBlob(client)
+        for item in rich_menu_list:
+            key = item["richmenu_alias"]
+            request = item["richmenu_content"].copy(update={"name": f"{key}:{record['migration']}"})
+            menu_id = api.create_rich_menu(request).rich_menu_id
+            record["new"][key] = menu_id
+            save_journal(journal, record)
+            blob.set_rich_menu_image(
+                menu_id,
+                body=item["richmenu_image"].read_bytes(),
+                _headers={"Content-Type": "image/png"},
+            )
+            record["uploaded"].append(key)
+            save_journal(journal, record)
+        for key, menu_id in record["new"].items():
+            point(api, key, current["aliases"][key], menu_id)
+        api.set_default_rich_menu(record["new"]["menu-main"])
 
 
 if __name__ == "__main__":
@@ -219,8 +262,8 @@ if __name__ == "__main__":
                     "menus": [m["richmenu_content"].to_dict() for m in rich_menu_list],
                     "default_alias": "menu-main",
                     "order": [
-                        "create and upload all four",
-                        "save rollback journal",
+                        "save previous aliases and default",
+                        "create and upload all four with journal checkpoints",
                         "update aliases",
                         "set default",
                     ],

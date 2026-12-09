@@ -1,18 +1,20 @@
 import asyncio
+import re
 from datetime import datetime, timedelta, timezone
 
 from linebot.v3.messaging import (
     FlexContainer,
     FlexMessage,
     ImageMessage,
-    PostbackAction,
     QuickReply,
     QuickReplyItem,
     TextMessage,
 )
 
 from src.app.handlers.command_handler import command_handler
+from src.app.handlers.postbacks import SHUTTLE_FILTERS, action_data, button_action
 from src.core.config import transport_enabled
+from src.core.locale import ui
 from src.utils import announcecrawler, nthuapi
 from templates.messages.bus_message import (
     bus_menu_bubble,
@@ -34,6 +36,40 @@ TZ = timezone(timedelta(hours=8))
 DIRECTION_NAMES = {"up": "上山", "down": "下山", "all": "雙向"}
 DIRECTION_NAMES_EN = {"up": "Uphill", "down": "Downhill", "all": "All directions"}
 DAY_NAMES = {"current": "今日", "weekday": "平日", "weekend": "假日"}
+
+CAMPUS_STOPS = {
+    "north": ("北校門口", "North Gate"),
+    "general2": ("綜二館", "General Building II"),
+    "maple": ("楓林小徑", "Maple Trail"),
+    "humanities": ("人社院&生科館", "Humanities & Life Sci"),
+    "tsmc": ("台積館", "TSMC Building"),
+    "parking": ("奕園停車場", "Yiyuan Parking"),
+    "south": ("教育學院大樓&南門停車場", "South Gate"),
+    "nanda": ("南大校區校門口右側(食品路校牆邊)", "Nanda Campus"),
+}
+
+
+STOP_IDS = {name: key for key, (name, _) in CAMPUS_STOPS.items()}
+
+
+def shuttle_stop_params(name):
+    return {"stop": STOP_IDS[name]} if name in STOP_IDS else {"stop_name": name}
+
+
+def shuttle_filters(params):
+    return {
+        key: params[key]
+        for key, pattern in SHUTTLE_FILTERS.items()
+        if params.get(key) and re.fullmatch(pattern, params[key])
+    }
+
+
+def shuttle_back(lang):
+    return button_action("transport.shuttle", tr(lang, "返回接駁車", "Back to shuttle"), lang=lang)
+
+
+def shuttle_quick_reply(lang):
+    return QuickReply(items=[QuickReplyItem(action=shuttle_back(lang))])
 
 
 def _stop_arrivals(schedules: list[dict], stop_name: str) -> list[dict]:
@@ -132,11 +168,7 @@ def shuttle_menu(event):
     lang = message_language(event)
     resources = [
         *shuttle_resources(lang),
-        {
-            "type": "postback",
-            "label": tr(lang, "返回交通", "Transport menu"),
-            "data": f"@公車 lang={lang}",
-        },
+        action_data("transport.open", tr(lang, "返回交通", "Transport menu"), lang=lang),
     ]
     messages[0].quick_reply.items.extend(
         QuickReplyItem.from_dict({"action": resource}) for resource in resources
@@ -151,50 +183,26 @@ def change_language(event):
 
 @command_handler.add_command_with_menu(
     name="動態公車查詢",
+    menu_key="shuttle.direction",
     title="🚌 動態公車查詢",
     description="點擊這裡查詢各站點公車到站時間",
-    actions=[
-        PostbackAction(
-            label="動態公車查詢",
-            data="@公車/動態公車查詢",
-            displayText="動態公車查詢",
-        )
-    ],
+    actions=[button_action("shuttle.direction", "動態公車查詢")],
 )
 def select_route(event):
     """方向只是二選一，用泡泡加 Quick Reply 就夠，不開 Flex 卡。"""
     lang = message_language(event)
-    preserved = "".join(
-        f" {key}={event.params[key]}"
-        for key in ("route", "day", "time", "limit")
-        if event.params.get(key)
-    )
+    preserved = shuttle_filters(event.params)
     quick_reply = QuickReply(
         items=[
             QuickReplyItem(
-                action=PostbackAction(
-                    label=tr(
-                        lang,
-                        "⬆️ 我要上山（台積館/南大校區）",
-                        "⬆️ Uphill · TSMC",
-                    ),
-                    data="@公車/選擇站點 direction=up"
-                    + preserved
-                    + (" lang=en" if lang == "en" else ""),
+                action=button_action(
+                    "shuttle.stops", tr(lang, zh, en), lang=lang, direction=direction, **preserved
                 )
-            ),
-            QuickReplyItem(
-                action=PostbackAction(
-                    label=tr(
-                        lang,
-                        "⬇️ 我要下山（北校門/綜二）",
-                        "⬇️ Downhill · N Gate",
-                    ),
-                    data="@公車/選擇站點 direction=down"
-                    + preserved
-                    + (" lang=en" if lang == "en" else ""),
-                )
-            ),
+            )
+            for direction, zh, en in (
+                ("up", "⬆️ 我要上山（台積館/南大校區）", "⬆️ Uphill · TSMC"),
+                ("down", "⬇️ 我要下山（北校門/綜二）", "⬇️ Downhill · N Gate"),
+            )
         ]
     )
     return [
@@ -212,9 +220,16 @@ async def select_stops(events):
     params = events.params
     direction = params.get("direction", "up")
     lang = message_language(events)
-    preserved = "".join(
-        f" {key}={params[key]}" for key in ("route", "day", "time", "limit") if params.get(key)
-    )
+    preserved = shuttle_filters(params)
+    if direction not in DIRECTION_NAMES:
+        return [
+            TextMessage(
+                text=tr(
+                    lang, "未知的公車方向，請重新選擇", "Unknown direction. Please choose again."
+                ),
+                quick_reply=shuttle_quick_reply(lang),
+            )
+        ]
     if not stops_data:
         return [
             TextMessage(
@@ -222,32 +237,46 @@ async def select_stops(events):
                     lang,
                     "😵‍💫 抱歉，目前無法取得站點資料，請稍後再試",
                     "😵‍💫 Stops are unavailable. Please try again later.",
-                )
+                ),
+                quick_reply=shuttle_quick_reply(lang),
             )
         ]
 
     quick_reply_items = []
-    for stop in stops_data:
+    for stop in stops_data[:11]:
         stop_name = stop["name"]
         label = short_stop(stop_name, lang)
         quick_reply_items.append(
             QuickReplyItem(
-                action=PostbackAction(
-                    label=label[:20],
-                    displayText=tr(
-                        lang,
-                        f"查詢{stop_name}站點公車",
-                        f"Check shuttle arrivals at {label}",
+                action=button_action(
+                    "shuttle.arrivals",
+                    label[:20],
+                    lang=lang,
+                    display_text=tr(
+                        lang, f"查詢{stop_name}站點公車", f"Check shuttle arrivals at {label}"
                     ),
-                    data=f"@公車/查詢站點與方向 stop_name={stop_name} direction={direction}"
-                    + preserved
-                    + (" lang=en" if lang == "en" else ""),
+                    direction=direction,
+                    **shuttle_stop_params(stop_name),
+                    **preserved,
                 )
             )
         )
 
     # 八個站做成卡片的話，手機上會同時出現八列的卡和八顆 Quick Reply，
     # 同一份清單出現兩次，所以只留較輕的 Quick Reply（LINE 電腦版也會顯示）。
+    quick_reply_items.extend(
+        [
+            QuickReplyItem(
+                action=button_action(
+                    "shuttle.direction",
+                    tr(lang, "重新選擇方向", "Change direction"),
+                    lang=lang,
+                    **preserved,
+                )
+            ),
+            QuickReplyItem(action=shuttle_back(lang)),
+        ]
+    )
     quick_reply = QuickReply(items=quick_reply_items)
     return [
         TextMessage(
@@ -266,7 +295,7 @@ async def query_stop_bus(event):
     """查詢指定站點的公車到站資訊"""
     params = event.params
     lang = message_language(event)
-    stop_name = params.get("stop_name")
+    stop_name = CAMPUS_STOPS.get(params.get("stop"), (params.get("stop_name"),))[0]
     if not stop_name:
         return [
             TextMessage(
@@ -354,16 +383,15 @@ async def query_stop_bus(event):
         if tomorrow_bounds:
             tomorrow_first = tomorrow_bounds[0]
 
-    new_params = ""
-    for param in params:
-        new_params += f" {param}={params[param]}"
-    refresh_data = "@公車/查詢站點與方向" + new_params
+    preserved = shuttle_filters(params | {"route": query_params["route"], "limit": str(limit)})
+    stop_params = shuttle_stop_params(stop_name) | {"direction": direction}
 
     container = bus_reply(
         bus_stop_info,
         stop_name,
         direction_name,
         direction=direction,
+        filters=preserved,
         first_time=first_time,
         last_time=last_time,
         tomorrow_first=tomorrow_first,
@@ -396,32 +424,19 @@ async def query_stop_bus(event):
         contents=FlexContainer.from_dict(container),
         quickReply=QuickReply(
             items=[
-                QuickReplyItem(
-                    action=PostbackAction(
-                        label=tr(lang, "🔁 重新整理", "🔁 Refresh"),
-                        data=refresh_data,
-                    )
-                ),
-                QuickReplyItem(
-                    action=PostbackAction(
-                        label=tr(lang, "🚍 重新選擇方向", "🚍 Change direction"),
-                        data="@公車/動態公車查詢" + (" lang=en" if lang == "en" else ""),
-                    )
-                ),
-                QuickReplyItem(
-                    action=PostbackAction(
-                        label=tr(lang, "🚏 重新選擇站點", "🚏 Change stop"),
-                        data="@公車/選擇站點 direction="
-                        + direction
-                        + (" lang=en" if lang == "en" else ""),
-                    )
-                ),
-                QuickReplyItem(
-                    action=PostbackAction(
-                        label=tr(lang, "🚍 回到選單", "🚍 Main menu"),
-                        data="@公車/語言 lang=" + lang,
-                    )
-                ),
+                QuickReplyItem(action=button_action(key, tr(lang, zh, en), lang=lang, **options))
+                for key, zh, en, options in (
+                    ("shuttle.arrivals", "🔁 重新整理", "🔁 Refresh", stop_params | preserved),
+                    ("shuttle.direction", "🚍 重新選擇方向", "🚍 Change direction", preserved),
+                    (
+                        "shuttle.stops",
+                        "🚏 重新選擇站點",
+                        "🚏 Change stop",
+                        {"direction": direction} | preserved,
+                    ),
+                    ("shuttle.timetable", "班表", "Timetable", stop_params | preserved),
+                    ("transport.open", "🚍 回到選單", "🚍 Main menu", {}),
+                )
             ]
         ),
     )
@@ -430,66 +445,56 @@ async def query_stop_bus(event):
 
 @command_handler.add_command_with_menu(
     name="最新公車資訊公告",
+    menu_key="shuttle.notices",
     title="🚌 最新公車資訊公告",
     description="點擊這裡查詢最新的公車資訊公告",
-    actions=[
-        PostbackAction(
-            label="最新公車資訊公告",
-            data="@公車/最新公車資訊公告",
-            displayText="最新公車資訊公告",
-        )
-    ],
+    actions=[button_action("shuttle.notices", "最新公車資訊公告")],
 )
 async def bus_announce(event):  # 最新公車資訊公告
     # 「最新公告」是事務組的大雜燴看板，前幾筆常是垃圾清運與環境消毒；
     # 公車消息有自己的專屬看板。
-    announce = await announcecrawler.get("事務組", "校園公車暨巡迴公車公告")
+    announce = await announcecrawler.get(
+        "事務組", "校園公車暨巡迴公車公告", alttext=ui("清華校園情報員", "Shuttle notices")
+    )
+    announce.quick_reply = shuttle_quick_reply(message_language(event))
     return [announce]
 
 
 @command_handler.add_command_with_menu(
     name="校本部公車",
+    menu_key="shuttle.main_map",
     title="🚌 校本部公車",
     description="點擊這裡查詢校本部公車路線圖",
-    actions=[
-        PostbackAction(
-            label="校本部公車",
-            data="@公車/校本部公車",
-            displayText="校本部公車",
-        )
-    ],
+    actions=[button_action("shuttle.main_map", "校本部公車")],
 )
 def main_campus_bus_img(event):  # 校本部公車
     main_campus_bus_img_list = [
         "/buses/images/main_0.jpg",
         "/buses/images/main_1.jpg",
     ]
-    for img in main_campus_bus_img_list:
+    for index, img in enumerate(main_campus_bus_img_list):
         yield ImageMessage(
             original_content_url=STATIC_URL + img,
             preview_image_url=STATIC_URL + img,
+            quick_reply=shuttle_quick_reply(message_language(event)) if index == 1 else None,
         )
 
 
 @command_handler.add_command_with_menu(
     name="南大專車",
+    menu_key="shuttle.nanda_map",
     title="🚌 南大專車",
     description="點擊這裡查詢南大專車路線圖",
-    actions=[
-        PostbackAction(
-            label="南大專車",
-            data="@公車/南大專車",
-            displayText="南大專車",
-        )
-    ],
+    actions=[button_action("shuttle.nanda_map", "南大專車")],
 )
 def minor_campus_bus_img(event):  # 南大專車
     minor_campus_bus_img_list = [
         "/buses/images/nanda_0.jpg",
         "/buses/images/nanda_1.jpg",
     ]
-    for img in minor_campus_bus_img_list:
+    for index, img in enumerate(minor_campus_bus_img_list):
         yield ImageMessage(
             original_content_url=STATIC_URL + img,
             preview_image_url=STATIC_URL + img,
+            quick_reply=shuttle_quick_reply(message_language(event)) if index == 1 else None,
         )

@@ -7,6 +7,8 @@
 import re
 from datetime import datetime, timedelta, timezone
 
+from src.app.handlers.postbacks import action_data
+
 from .flex_theme import FLEX_THEME, bubble, button, text
 
 TZ = timezone(timedelta(hours=8))
@@ -462,6 +464,7 @@ def no_bus_bubble(
     next_time: str | None = None,
     next_label: str = "明日首班",
     direction: str = "up",
+    filters: dict | None = None,
     lang: str = "zh",
 ) -> dict:
     """沒有車的三種情況共用一張泡泡。寫死「末班車已過」在清晨會變成假資訊。"""
@@ -499,12 +502,13 @@ def no_bus_bubble(
             "contents": rows,
         },
         "footer": _action_footer(
-            {
-                "type": "postback",
-                "label": tr(lang, "換一個站看看", "Choose another stop"),
-                "data": f"@公車/選擇站點 direction={direction}"
-                + (f" lang={lang}" if lang == "en" else ""),
-            },
+            action_data(
+                "shuttle.stops",
+                tr(lang, "換一個站看看", "Choose another stop"),
+                lang=lang,
+                direction=direction,
+                **(filters or {}),
+            ),
             _color("brand"),
         ),
         "styles": {
@@ -531,6 +535,7 @@ def bus_reply(
     direction_name: str,
     *,
     direction: str = "up",
+    filters: dict | None = None,
     first_time: str | None,
     last_time: str | None,
     tomorrow_first: str | None = None,
@@ -573,7 +578,12 @@ def bus_reply(
         if not runnable:
             state = "no_runs" if not today_only else "unknown"
             return no_bus_bubble(
-                stop_name, direction_name, state=state, direction=direction, lang=lang
+                stop_name,
+                direction_name,
+                state=state,
+                direction=direction,
+                filters=filters,
+                lang=lang,
             )
         return bus_arrival_carousel(runnable, stop_name, direction_name, moment, lang=lang)
 
@@ -585,6 +595,7 @@ def bus_reply(
             state=state,
             today_time=first_time,
             direction=direction,
+            filters=filters,
             lang=lang,
         )
     if arrivals and not runnable:
@@ -598,24 +609,21 @@ def bus_reply(
             # 查不到時連「明日首班」也不提：不知道今天的狀況，就別推薦明天
             next_time=None if state == "unknown" else tomorrow_first,
             direction=direction,
+            filters=filters,
             lang=lang,
         )
     return bus_arrival_carousel(runnable, stop_name, direction_name, moment, lang=lang)
 
 
-def menu_postback(lang, zh, en, command):
-    return {
-        "type": "postback",
-        "label": tr(lang, zh, en),
-        "data": command + (" lang=en" if lang == "en" else ""),
-    }
+def menu_postback(lang, zh, en, key):
+    return action_data(key, tr(lang, zh, en), lang=lang)
 
 
 def shuttle_resources(lang):
     return [
-        menu_postback(lang, "接駁車公告", "Shuttle notices", "@公車/最新公車資訊公告"),
-        menu_postback(lang, "校本部路線圖", "Main campus routes", "@公車/校本部公車"),
-        menu_postback(lang, "南大專車路線圖", "Nanda shuttle map", "@公車/南大專車"),
+        menu_postback(lang, "接駁車公告", "Shuttle notices", "shuttle.notices"),
+        menu_postback(lang, "校本部路線圖", "Main campus routes", "shuttle.main_map"),
+        menu_postback(lang, "南大專車路線圖", "Nanda shuttle map", "shuttle.nanda_map"),
         {
             "type": "uri",
             "label": tr(lang, "NTHUMods 公車查詢", "NTHUMods tracker"),
@@ -628,15 +636,15 @@ def bus_menu_bubble(*, expanded: bool = False, lang: str = "zh") -> dict:
     if expanded:
         title = tr(lang, "校園交通", "Transport")
         actions = [
-            menu_postback(lang, "校園接駁車", "Campus Shuttle", "@公車/接駁車"),
-            menu_postback(lang, "新竹市公車", "Hsinchu City Bus", "@公車/交通市公車"),
-            menu_postback(lang, "豪泰客運 2011", "Howtai 2011", "@公車/交通客運"),
-            menu_postback(lang, "YouBike", "YouBike", "@公車/交通YouBike"),
+            menu_postback(lang, "校園接駁車", "Campus Shuttle", "transport.shuttle"),
+            menu_postback(lang, "新竹市公車", "Hsinchu City Bus", "transport.city"),
+            menu_postback(lang, "豪泰客運 2011", "Howtai 2011", "transport.coach"),
+            menu_postback(lang, "YouBike", "YouBike", "transport.bike"),
         ]
     else:
         title = tr(lang, "校園接駁車", "Campus Shuttle")
         actions = [
-            menu_postback(lang, "動態查詢", "Shuttle arrivals", "@公車/動態公車查詢"),
+            menu_postback(lang, "動態查詢", "Shuttle arrivals", "shuttle.direction"),
             *shuttle_resources(lang),
         ]
     return bubble(title, [button(action, primary=i == 0) for i, action in enumerate(actions)])

@@ -7,14 +7,23 @@ from types import SimpleNamespace
 
 from log import logger
 from src.app.handlers.command_handler import command_handler
+from src.app.handlers.postbacks import CITY_ROUTE, PAGE, action_data
 from src.core.config import transport_enabled
+from src.core.locale import message
 from src.infrastructure.transport.tdx import TdxClient, TransportUnavailable, source_time
-from src.modules.bus.bus import TZ, bus_menu, query_stop_bus, select_route
+from src.modules.bus.bus import (
+    CAMPUS_STOPS,
+    TZ,
+    bus_menu,
+    query_stop_bus,
+    select_route,
+    shuttle_filters,
+    shuttle_stop_params,
+)
 from templates.messages.bus_message import message_language, tr
 from templates.messages.transport_message import (
     availability_message,
     comparison,
-    postback,
     transport_card,
     website,
 )
@@ -24,16 +33,6 @@ CITY_SITE = "https://hisatisfy.hccg.gov.tw/ibusWeb/Businfo/rt"
 COACH_SITE = "https://www.howtai.com.tw/station"
 BIKE_SITE = "https://www.youbike.com.tw/region/hccg/stations/"
 
-CAMPUS_STOPS = {
-    "north": ("北校門口", "North Gate"),
-    "general2": ("綜二館", "General Building II"),
-    "maple": ("楓林小徑", "Maple Trail"),
-    "humanities": ("人社院&生科館", "Humanities & Life Sci"),
-    "tsmc": ("台積館", "TSMC Building"),
-    "parking": ("奕園停車場", "Yiyuan Parking"),
-    "south": ("教育學院大樓&南門停車場", "South Gate"),
-    "nanda": ("南大校區校門口右側(食品路校牆邊)", "Nanda Campus"),
-}
 CAMPUS_ROUTES = {
     "all": ("所有校車", "All shuttles"),
     "main": ("校本部", "Main campus"),
@@ -69,19 +68,23 @@ def language(event) -> str:
 
 
 def action(lang: str, label: str, view: str = "", **params) -> dict:
-    data = f"@公車/交通{view} lang={lang}"
-    for key, value in params.items():
-        if value:
-            data += f" {key}={value}"
-    return postback(label, data)
+    key = {
+        "": "transport.open",
+        "市公車": "transport.city",
+        "客運": "transport.coach",
+        "YouBike": "transport.bike",
+    }[view]
+    return action_data(
+        key, label, lang=lang, **{key: value for key, value in params.items() if value}
+    )
 
 
 def back(lang: str, view: str = "", **params) -> dict:
-    return action(lang, tr(lang, "返回", "Back"), view, **params)
+    return action(lang, message("nav.back", lang=lang), view, **params)
 
 
 def refresh(lang: str, view: str, **params) -> dict:
-    return action(lang, tr(lang, "更新", "Refresh"), view, **params)
+    return action(lang, message("nav.refresh", lang=lang), view, **params)
 
 
 def unavailable(lang: str) -> str:
@@ -137,24 +140,23 @@ async def campus_view(event):
 @command_handler.add_command("交通班表")
 def campus_day_menu(event):
     lang = language(event)
-    if not transport_enabled():
-        return disabled(lang)
-    params = {
-        key: event.params[key]
-        for key, allowed in (
-            ("route", CAMPUS_ROUTES),
-            ("stop", CAMPUS_STOPS),
-            ("direction", {"up", "down", "all"}),
-        )
-        if event.params.get(key) in allowed
-    }
+    raw = event.params
+    stop_name = CAMPUS_STOPS.get(raw.get("stop"), (raw.get("stop_name"),))[0]
+    filters = shuttle_filters(raw)
+    service_day = filters.pop("day", None)
+    params = filters | (
+        shuttle_stop_params(stop_name) | {"direction": raw.get("direction", "up")}
+        if stop_name
+        else {}
+    )
+    key = "shuttle.arrivals" if stop_name else "shuttle.direction"
     return transport_card(
         tr(lang, "校車班表", "Shuttle timetable"),
         choices=[
-            action(
-                lang,
+            action_data(
+                key,
                 tr(lang, zh, en),
-                "校車",
+                lang=lang,
                 **params,
                 day=day,
             )
@@ -164,7 +166,15 @@ def campus_day_menu(event):
                 ("weekend", "假日班表", "Weekends"),
             ]
         ],
-        actions=[back(lang, "校車", **params)],
+        actions=[
+            action_data(
+                key,
+                message("nav.back", lang=lang),
+                lang=lang,
+                **params,
+                day=service_day,
+            )
+        ],
     )
 
 
@@ -261,9 +271,7 @@ async def city_view(event):
     title = tr(lang, names[0], en)
     direction = event.params.get("direction", "all")
     route = event.params.get("route", "")
-    if direction not in {"0", "1", "all"} or (
-        route and not re.fullmatch(r"[0-9A-Za-zÀ-ž\u3400-\u9fff-]{1,15}", route)
-    ):
+    if direction not in {"0", "1", "all"} or (route and not re.fullmatch(CITY_ROUTE, route)):
         return transport_card(
             title,
             note=tr(lang, "路線或方向有誤。", "Invalid route or direction."),
@@ -289,29 +297,23 @@ async def city_view(event):
         tracker,
         back(lang, view),
     ]
+    choosing = event.params.get("choose") == "1"
     try:
-        data = await tdx.bus_arrivals("city", route, names)
+        data = await tdx.bus_arrivals("city", "" if choosing else route, names)
     except TransportUnavailable:
-        return comparison(title, [], note=unavailable(lang), actions=controls)
-    grouped = {}
-    now = datetime.now(TZ)
-    for row in data:
-        if direction != "all" and row.get("Direction") != int(direction):
-            continue
-        v = bus_view(row, lang, "city", now)
-        grouped.setdefault(v["key"], []).append(v)
-    views = sorted(
-        (best_view(rows) for rows in grouped.values()),
-        key=lambda v: (v["sort_key"], v["title"]),
-    )
-    if event.params.get("choose") == "1":
-        numbers = sorted({(r.get("RouteName") or {}).get("Zh_tw", "") for r in data} - {""})
+        if not choosing:
+            return comparison(title, [], note=unavailable(lang), actions=controls)
+        data = []
+    data = [row for row in data if direction == "all" or row.get("Direction") == int(direction)]
+    if choosing:
+        names = {(r.get("RouteName") or {}).get("Zh_tw") or "" for r in data}
+        numbers = sorted(name for name in names if re.fullmatch(CITY_ROUTE, name))
         # Keep well-known routes selectable even when the live feed is empty.
         numbers = numbers or list(
             {"north": ("83",), "nthu": ("1", "2")}.get(stop, ("83", "72", "73"))
         )
         raw_page = event.params.get("page", "1")
-        page = int(raw_page) if re.fullmatch("[1-9][0-9]{0,3}", raw_page) else 1
+        page = int(raw_page) if re.fullmatch(PAGE, raw_page) else 1
         choices = [
             action(lang, tr(lang, "所有路線", "All routes"), view, stop=stop, direction=direction)
         ]
@@ -319,11 +321,11 @@ async def city_view(event):
             action(lang, n, view, stop=stop, direction=direction, route=n)
             for n in numbers[(page - 1) * 8 : page * 8]
         )
-        if len(numbers) > page * 8:
+        if len(numbers) > page * 8 and page < 9999:
             choices.append(
                 action(
                     lang,
-                    tr(lang, "下一頁", "Next page"),
+                    message("nav.next_page", lang=lang),
                     view,
                     stop=stop,
                     direction=direction,
@@ -334,6 +336,15 @@ async def city_view(event):
         return transport_card(
             title, choices=choices, actions=[back(lang, view, stop=stop, direction=direction)]
         )
+    grouped = {}
+    now = datetime.now(TZ)
+    for row in data:
+        v = bus_view(row, lang, "city", now)
+        grouped.setdefault(v["key"], []).append(v)
+    views = sorted(
+        (best_view(rows) for rows in grouped.values()),
+        key=lambda v: (v["sort_key"], v["title"]),
+    )
     note = (
         updated((v["stamp"] for v in views[:8]), lang)
         if views

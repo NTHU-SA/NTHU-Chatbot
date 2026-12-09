@@ -13,6 +13,7 @@ from linebot.v3.messaging import ApiException
 from linebot.v3.webhook import WebhookParser
 
 from src.app import create_app
+from src.app.handlers.postbacks import decode, encode
 from src.app.routes.callback import MODULE_DISABLED_MESSAGE
 from src.application.models.identity import AccountDisabledError
 from src.application.services.chat_store import MemoryChatStore
@@ -120,8 +121,9 @@ def test_group_text_gets_liff_button_without_question(post, webhook_app):
     post([event({"type": "group", "groupId": "group-1", "userId": "user-1"})])
     (message,) = replied_messages(webhook_app)
     assert message.type == "flex"
-    assert message.contents.footer.contents[0].action.uri == LIFF_BASE
+    assert message.contents.footer.contents[0].action.uri == LIFF_BASE + "?lang=zh"
     webhook_app.state.messaging_api.show_loading_animation.assert_not_awaited()
+    webhook_app.state.messaging_api.get_rich_menu_id_of_user.assert_not_awaited()
     # 群組發言者沒有和 bot 建立關係：不查詢、不寫入任何使用者資料
     webhook_app.state.identity_service.find_line_user.assert_not_awaited()
     assert_nothing_stored_per_user(webhook_app)
@@ -172,7 +174,9 @@ def test_a_quest_task_respects_the_disabled_switch_of_the_feature_it_runs(post, 
     library_api.assert_not_awaited()
     notice, card = replied_messages(webhook_app)
     assert notice.text == MODULE_DISABLED_MESSAGE
-    assert card.contents.footer.contents[0].action.data == "@新手/任務 n=library done=bus"
+    assert card.contents.footer.contents[0].action.data == encode(
+        "onboarding.task", "zh", n="library", done="bus"
+    )
     assert counted(webhook_app) == {"postbacks": 1, "modules.onboarding": 1}
 
 
@@ -205,7 +209,7 @@ def test_help_command_renders_usage_bubble(post, webhook_app):
     assert message.type == "flex"
     assert message.alt_text == "清華校園情報員使用說明"
     assert message.contents.header.contents[0].wrap is True
-    assert message.contents.footer.contents[0].action.uri == LIFF_BASE
+    assert message.contents.footer.contents[0].action.uri == LIFF_BASE + "?lang=zh"
     body_text = str(message.contents.body.contents)
     assert "@公車" in body_text
     assert "@開發者" not in body_text
@@ -220,7 +224,7 @@ def test_follow_sends_the_quest_welcome_and_stores_nothing(post, webhook_app):
     greeting, card = replied_messages(webhook_app)
     assert greeting.type == "text" and card.type == "flex"
     assert "清華校園情報員" in greeting.text
-    assert card.contents.footer.contents[0].action.data == "@新手/任務 n=bus"
+    assert card.contents.footer.contents[0].action.data == encode("onboarding.task", "zh", n="bus")
 
 
 def test_welcome_greets_by_name_using_the_line_user_id(post, webhook_app):
@@ -423,7 +427,7 @@ def test_unlinked_bilingual_transport_through_signed_webhook(post, webhook_app, 
 def test_switch_result(post, webhook_app, status, silent):
     p = event(kind="postback")
     p["postback"] = {
-        "data": "menu-more-en",
+        "data": "menu-more-en&from=en",
         "params": {"status": status, "newRichMenuAliasId": "menu-more-en"},
     }
     post([p])
@@ -431,3 +435,304 @@ def test_switch_result(post, webhook_app, status, silent):
         webhook_app.state.messaging_api.reply_message.assert_not_awaited()
     else:
         assert "switch failed" in replied_messages(webhook_app)[0].text
+
+
+def postback_event(data, event_id="event-1", source=None):
+    payload = event(kind="postback", event_id=event_id, source=source)
+    payload["postback"] = {"data": data}
+    return payload
+
+
+def response_actions(node):
+    if isinstance(node, dict):
+        if node.get("type") == "postback":
+            yield node
+        for child in node.values():
+            yield from response_actions(child)
+    elif isinstance(node, list):
+        for child in node:
+            yield from response_actions(child)
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_registered_features_round_trip_with_the_real_dispatcher(
+    post, webhook_app, monkeypatch, lang
+):
+    from src.infrastructure.transport.tdx import TransportUnavailable
+    from src.modules.bus import transport
+    from src.utils import nthuapi
+
+    building = "教學大樓 A&B = Food Court"
+    place = "社團空間 Main Hall ＋ O’Neil_space_分館"
+    api_calls = []
+    restaurant = {
+        "area": building,
+        "area_en": "Teaching Building",
+        "name": "Cafe 記憶",
+        "note": "原始備註",
+        "schedule": {"saturday": "09:00–12:00"},
+        "image": None,
+    }
+    locations = [
+        {"name": place, "name_en": "Student Club Room", "latitude": 24.79, "longitude": 120.99}
+    ]
+
+    async def get(path, params=None, **_kwargs):
+        api_calls.append((path, params))
+        if path == "/dining":
+            return [
+                {
+                    "building": building,
+                    "building_en": "Teaching Building",
+                    "restaurants": [restaurant],
+                }
+            ]
+        if path == "/locations":
+            return locations
+        if path == "/libraries/spaces":
+            return [{"zonename": "總館", "count": 0}]
+        if path == "/libraries/rss/news":
+            return [{"title": "原始消息", "pubDate": "2026-10-04"}] * 11
+        if path == "/buses/stops":
+            return [{"name": "北校門口"}]
+        if path == "/buses/schedule":
+            return []
+        if path == "/announcements":
+            return []
+        raise AssertionError(path)
+
+    monkeypatch.setattr(nthuapi, "get", get)
+    monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(side_effect=TransportUnavailable))
+    monkeypatch.setenv("TRANSPORT_ENABLED", "true")
+    monkeypatch.setenv("LIFF_ID", TEST_LIFF_ID)
+    webhook_app.state.identity_service.find_line_user.return_value = None
+
+    def tap(payload):
+        before = webhook_app.state.messaging_api.reply_message.await_count
+        assert post([postback_event(payload)]).status_code == 200
+        assert webhook_app.state.messaging_api.reply_message.await_count == before + 1
+        messages = replied_messages(webhook_app, -1)
+        for item in response_actions([entry.to_dict() for entry in messages]):
+            assert decode(item["data"]).lang == lang
+        return messages
+
+    def open_feature(key, **params):
+        return tap(encode(key, lang, **params))
+
+    def action(messages, name, **params):
+        for item in response_actions([entry.to_dict() for entry in messages]):
+            spec = decode(item["data"])
+            if spec.action == name and params.items() <= spec.params.items():
+                return item
+        raise AssertionError((name, params))
+
+    def follow(messages, name, **params):
+        return tap(action(messages, name, **params)["data"])
+
+    traffic = open_feature("transport.open")
+    shuttle = follow(traffic, "transport.shuttle")
+    stops = follow(shuttle, "shuttle.stops", direction="up")
+    arrivals = follow(stops, "shuttle.arrivals", stop="north")
+    refresh = action(arrivals, "shuttle.arrivals", stop="north")
+    assert "displayText" not in refresh
+    tap(refresh["data"])
+    timetable = follow(arrivals, "shuttle.timetable")
+    follow(timetable, "shuttle.arrivals", day="weekend")
+    assert any(
+        params and params.get("day") == "weekend" and params["stop"] == "北校門口"
+        for path, params in api_calls
+        if path == "/buses/schedule"
+    )
+    follow(arrivals, "transport.open")
+    notices = follow(shuttle, "shuttle.notices")
+    assert ("No matching announcements" if lang == "en" else "目前沒有") in notices[0].text
+    follow(notices, "transport.shuttle")
+    for key in ("shuttle.main_map", "shuttle.nanda_map"):
+        maps = follow(shuttle, key)
+        assert [item.type for item in maps] == ["image", "image"]
+        follow(maps, "transport.shuttle")
+
+    city = follow(traffic, "transport.city")
+    city_stop = follow(city, "transport.city", stop="nanda")
+    routes = follow(city_stop, "transport.city", choose="1")
+    city_results = follow(routes, "transport.city", route="83")
+    follow(city_results, "transport.city", route="83", direction="0")
+    for key in ("transport.coach", "transport.bike"):
+        results = follow(traffic, key)
+        follow(results, "transport.open")
+
+    campus_notices = open_feature("info.open")
+    for key in ("info.jobs", "info.arts"):
+        follow(follow(campus_notices, key), "info.open")
+    assert len(open_feature("affair.open")[0].contents.contents) == 4
+
+    map_menu = open_feature("map.open")
+    location = follow(map_menu, "map.location", query=place)
+    assert ("/locations", {"name": place, "fuzzy": True}) in api_calls
+    assert location[0].title == ("Student Club Room" if lang == "en" else place)
+    follow(location, "map.open")
+    historical = tap(f"@地圖/地點 query=Main_space_Library lang={lang}")
+    assert historical[0].type == "location"
+    assert ("/locations", {"name": "Main Library", "fuzzy": True}) in api_calls
+
+    library = open_feature("library.open")
+    spaces = follow(library, "library.spaces")
+    follow(spaces, "library.spaces")
+    follow(spaces, "library.open")
+    news = follow(library, "library.news", page="1")
+    assert "原始消息" in str(news[0].to_dict())
+    second_page = follow(news, "library.news", page="2")
+    follow(second_page, "library.news", page="1")
+    follow(second_page, "library.open")
+    follow(open_feature("library.news", page="3"), "library.open")
+
+    dining = open_feature("dining.open")
+    directory = follow(dining, "dining.directory")
+    restaurants = follow(directory, "dining.building", building_name=building)
+    assert ("/dining", {"building_name": building}) in api_calls
+    follow(restaurants, "dining.directory")
+    follow(follow(dining, "dining.random"), "dining.random")
+    days = follow(dining, "dining.days")
+    follow(follow(days, "dining.weekend", schedule="saturday"), "dining.days")
+
+    magic = open_feature("magic.open")
+    for key in ("magic.story", "magic.fortune", "magic.share"):
+        follow(follow(magic, key), "magic.open")
+    help_card = open_feature("help.open")
+    assert help_card[0].contents.footer.contents[0].action.uri == LIFF_BASE + f"?lang={lang}"
+    follow(follow(help_card, "menu.open"), "map.open")
+    quest = follow(help_card, "onboarding.open")
+    assert ("checklist" if lang == "en" else "新手任務進度") in quest[-1].alt_text
+    first = follow(quest, "onboarding.task", n="bus")
+    assert first[-1].quick_reply is not None
+    follow(first, "shuttle.stops", direction="down")
+    second = follow(first, "onboarding.task", n="library", done="bus")
+    last = follow(second, "onboarding.task", n="dining", done="bus,library")
+    assert ("Campus Pro" if lang == "en" else "清華通") in last[-1].text
+    webhook_app.state.module_registry = StaticModuleRegistry(disabled={"library"})
+    retry = follow(first, "onboarding.task", n="library", done="bus")
+    assert action(retry, "onboarding.task", n="library", done="bus")
+    assert retry[0].text == (
+        "This feature is temporarily unavailable." if lang == "en" else MODULE_DISABLED_MESSAGE
+    )
+    assert_nothing_stored_per_user(webhook_app)
+    webhook_app.state.messaging_api.get_rich_menu_id_of_user.assert_not_awaited()
+
+
+def test_linked_menu_sets_text_follow_and_switch_failure_language(post, webhook_app):
+    from urllib.parse import parse_qs, urlsplit
+
+    api = webhook_app.state.messaging_api
+    api.get_rich_menu_id_of_user.return_value = SimpleNamespace(rich_menu_id="richmenu-fake")
+    api.get_rich_menu.return_value = SimpleNamespace(name="menu-more-en:migration-id")
+    api.get_profile.return_value = SimpleNamespace(display_name="小明")
+    assert (
+        post([event(text="Where is 清齋?", event_id="s-id"), event(kind="follow")]).status_code
+        == 200
+    )
+    (card,) = replied_messages(webhook_app)
+    assert card.alt_text == "Ask the campus assistant"
+    uri = card.contents.footer.contents[0].action.uri
+    assert parse_qs(urlsplit(uri).query) == {"s": ["s-id"], "q": ["Where is 清齋?"], "lang": ["en"]}
+    greeting, task = replied_messages(webhook_app, 1)
+    assert greeting.text.startswith("Nice to meet you, 小明!")
+    assert decode(task.contents.footer.contents[0].action.data).lang == "en"
+    p = postback_event("menu-more&from=en")
+    p["postback"]["params"] = {"status": "RICHMENU_ALIAS_ID_NOTFOUND"}
+    assert post([p]).status_code == 200
+    assert "Menu switch failed" in replied_messages(webhook_app, -1)[0].text
+
+    api.get_rich_menu_id_of_user.reset_mock()
+    assert (
+        post(
+            [
+                event(text="@新手 lang=en"),
+                event(text="help"),
+                postback_event("v=1&a=help.open&lang=zh"),
+            ]
+        ).status_code
+        == 200
+    )
+    assert "Getting started" in replied_messages(webhook_app, -3)[-1].alt_text
+    assert "help" in replied_messages(webhook_app, -2)[0].alt_text
+    assert "使用說明" in replied_messages(webhook_app, -1)[0].alt_text
+    api.get_rich_menu_id_of_user.assert_not_awaited()
+    api.link_rich_menu_id_to_user.assert_not_awaited()
+
+
+async def test_concurrent_webhooks_and_events_keep_their_own_locale(webhook_app, monkeypatch):
+    import asyncio
+
+    from httpx import ASGITransport, AsyncClient
+
+    from src.core.locale import current_locale
+    from src.utils import nthuapi
+
+    both_started = asyncio.Event()
+    observed = []
+
+    async def get(_path, **_kwargs):
+        locale = current_locale.get()
+        observed.append(locale)
+        if len(observed) == 2:
+            both_started.set()
+        await asyncio.wait_for(both_started.wait(), 2)
+        assert current_locale.get() == locale
+        return []
+
+    monkeypatch.setattr(nthuapi, "get", get)
+    api = webhook_app.state.messaging_api
+    webhook_app.state.identity_service.find_line_user.return_value = None
+
+    async def send(client, payloads):
+        body = json.dumps({"destination": "bot", "events": payloads})
+        signature = base64.b64encode(
+            hmac.new(b"test-secret", body.encode(), hashlib.sha256).digest()
+        ).decode()
+        return await client.post("/callback", content=body, headers={"X-Line-Signature": signature})
+
+    async with AsyncClient(
+        transport=ASGITransport(app=webhook_app), base_url="http://test"
+    ) as client:
+        results = await asyncio.gather(
+            send(
+                client,
+                [
+                    postback_event(encode("library.spaces", "en"), "en"),
+                    event(text="?", event_id="fallback"),
+                ],
+            ),
+            send(
+                client,
+                [
+                    postback_event(encode("library.spaces", "zh"), "zh"),
+                    postback_event(encode("onboarding.open", "en"), "later"),
+                ],
+            ),
+        )
+    assert all(result.status_code == 200 for result in results)
+    replies = {
+        call.args[0].reply_token: call.args[0].messages
+        for call in api.reply_message.await_args_list
+    }
+    assert "Space availability" in replies["reply-en"][0].text
+    assert "圖書館" in replies["reply-zh"][0].text
+    assert "使用說明" in replies["reply-fallback"][0].alt_text
+    assert "Getting started" in replies["reply-later"][-1].alt_text
+    assert current_locale.get() == "zh"
+
+
+def test_rich_menu_lookup_is_bounded_and_falls_back_to_chinese(post, webhook_app, monkeypatch):
+    import asyncio
+
+    async def slow(_user):
+        await asyncio.sleep(20)
+
+    monkeypatch.setattr("src.app.routes.callback.MENU_TIMEOUT_SECONDS", 0.01)
+    api = webhook_app.state.messaging_api
+    api.get_rich_menu_id_of_user.side_effect = slow
+    assert post([event(text=" "), event(text="help")]).status_code == 200
+    assert replied_messages(webhook_app, -2)[0].alt_text.startswith("交給本汪")
+    assert replied_messages(webhook_app, -1)[0].alt_text == "Campus assistant help"
+    api.get_rich_menu_id_of_user.assert_awaited_once_with("user-1")
+    api.get_rich_menu.assert_not_awaited()
