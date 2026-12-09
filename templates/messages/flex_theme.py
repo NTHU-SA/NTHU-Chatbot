@@ -126,7 +126,13 @@ def bubble(
     actions: list[dict] | None = None,
     *,
     size: str | None = None,
+    emphasize_first_action: bool = True,
 ) -> dict:
+    """`emphasize_first_action=False` 給 footer 只有導覽與外部連結的卡。
+
+    實心按鈕在說「多數人要的是這個」。當 footer 只放「返回」和官方網站時，
+    沒有哪一個該被這樣講 —— 主要動作是卡片內容裡的選項。
+    """
     result = {
         "type": "bubble",
         "size": size or FLEX_THEME["components"]["bubble_size"],
@@ -150,7 +156,8 @@ def bubble(
             "paddingAll": FLEX_THEME["spacing"]["footer"],
             "spacing": FLEX_THEME["spacing"]["item_gap"],
             "contents": [
-                button(action, primary=index == 0) for index, action in enumerate(actions)
+                button(action, primary=emphasize_first_action and index == 0)
+                for index, action in enumerate(actions)
             ],
         }
     return result
