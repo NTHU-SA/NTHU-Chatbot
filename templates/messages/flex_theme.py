@@ -44,6 +44,8 @@ FLEX_THEME: FlexTheme = {
         "footer": "16px",
         "inset": "16px",
         "row": "12px",
+        # 表格列的上下留白。沒有它，文字會直接貼著分隔線。
+        "table_row": "10px",
         "badge_y": "4px",
         "badge_x": "8px",
         "section_gap": "lg",
