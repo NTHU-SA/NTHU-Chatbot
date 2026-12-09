@@ -14,6 +14,7 @@ from templates.messages.bus_message import message_language, tr
 from templates.messages.transport_message import (
     availability_message,
     comparison,
+    comparison_carousel,
     postback,
     transport_card,
     website,
@@ -363,25 +364,21 @@ async def city_view(event):
 
 @command_handler.add_command("交通客運")
 async def coach_view(event):
+    """兩個方向各一張卡，左右滑動切換。
+
+    一次請求就拿到兩個方向的資料，所以不必為了換方向再打一次 TDX。
+    `direction` 保留下來決定哪一張在前面，舊的連結因此還是會先看到它要的那一邊。
+    """
     lang = language(event)
     if not transport_enabled():
         return disabled(lang)
-    direction = "0" if event.params.get("direction") in {"0", "hsinchu"} else "1"
-    other = "1" if direction == "0" else "0"
+    leading = "0" if event.params.get("direction") in {"0", "hsinchu"} else "1"
     headings = {
         "1": tr(lang, "往臺北轉運站", "To Taipei Bus Station"),
         "0": tr(lang, "往新竹轉運站", "To Hsinchu Bus Station"),
     }
     actions = [
-        refresh(lang, "客運", direction=direction),
-        action(
-            lang,
-            tr(
-                lang, headings[other], "To Taipei Bus Stn" if other == "1" else "To Hsinchu Bus Stn"
-            ),
-            "客運",
-            direction=other,
-        ),
+        refresh(lang, "客運", direction=leading),
         website(
             tr(lang, "官方班表", "Official timetable"),
             tr(lang, COACH_SITE, "https://www.howtai.com.tw/en/station"),
@@ -392,36 +389,47 @@ async def coach_view(event):
         ),
         back(lang),
     ]
-    stops = COACH_BOARDING[direction]
-    names = tuple(names[0] for names, _ in stops)
+    order = [leading, "1" if leading == "0" else "0"]
+    wanted = {names[0] for d in order for names, _ in COACH_BOARDING[d]}
     grouped = {}
     failure = ""
     try:
-        for row in await tdx.bus_arrivals("coach", "", names):
-            if row.get("Direction") == int(direction):
-                grouped.setdefault((row.get("StopName") or {}).get("Zh_tw"), []).append(row)
+        for row in await tdx.bus_arrivals("coach", "", tuple(sorted(wanted))):
+            key = (row.get("Direction"), (row.get("StopName") or {}).get("Zh_tw"))
+            grouped.setdefault(key, []).append(row)
     except TransportUnavailable:
         failure = unavailable(lang)
     now = datetime.now(TZ)
-    views = [
-        best_view(bus_view(row, lang, "coach", now) for row in grouped.get(name, []))
-        for name in names
-    ]
-    rows = [
-        (tr(lang, n[0], en), v["primary"] if v else tr(lang, "無即時資訊", "No live estimate"))
-        for (n, en), v in zip(stops, views, strict=True)
-    ]
+    sections = []
+    live = False
+    for direction in order:
+        stops = COACH_BOARDING[direction]
+        views = [
+            best_view(
+                bus_view(row, lang, "coach", now)
+                for row in grouped.get((int(direction), names[0]), [])
+            )
+            for names, _ in stops
+        ]
+        live = live or any(views)
+        # 整個來源掛掉時用破折號；底下的 note 會說明原因，不必每一站重複。
+        blank = "—" if failure else tr(lang, "無即時資訊", "No live estimate")
+        sections.append(
+            {
+                "title": tr(lang, "豪泰 2011 主線", "Howtai 2011 Main Line"),
+                "heading": headings[direction],
+                "rows": [
+                    (tr(lang, n[0], en), v["primary"] if v else blank)
+                    for (n, en), v in zip(stops, views, strict=True)
+                ],
+                "note": failure or updated((v["stamp"] for v in views if v), lang),
+            }
+        )
     logger.info(
         "Transport query=coach outcome={}",
-        "unavailable" if failure else "ok" if any(views) else "empty",
+        "unavailable" if failure else "ok" if live else "empty",
     )
-    return comparison(
-        tr(lang, "豪泰 2011 主線", "Howtai 2011 Main Line"),
-        rows,
-        heading=headings[direction],
-        note=failure or updated((v["stamp"] for v in views if v), lang),
-        actions=actions,
-    )
+    return comparison_carousel(sections, actions=actions)
 
 
 @command_handler.add_command("交通YouBike")

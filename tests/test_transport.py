@@ -318,13 +318,16 @@ async def test_coach_mainline_fixture_filters_ids_before_next_arrival(
     monkeypatch.setattr(client, "_get", fetch)
     monkeypatch.setattr(transport, "tdx", client)
     message, _ = await command(f"@公車/交通客運 stop=mackay direction={direction}")
+    leading = message["contents"]["contents"][0]
     cells = [
         [c["text"] for c in r["contents"]]
-        for r in message["contents"]["body"]["contents"]
+        for r in leading["body"]["contents"]
         if r["type"] == "box"
     ]
     assert cells == [[names[0], "即將到站"], [names[1], "無即時資訊"], [names[2], "約 2 分"]]
+    # 兩個方向一次問完，換方向不必再打一次 TDX。
     assert fetch.await_count == 2
+    assert len(message["contents"]["contents"]) == 2
 
 
 async def test_stale_bike_history_keeps_single_station(monkeypatch):
@@ -405,3 +408,31 @@ def test_each_direction_lists_boarding_stops_not_its_terminus(direction):
     assert terminus not in listed
     assert listed[0] == origin
     assert len(listed) == 3
+
+
+async def test_both_coach_directions_arrive_as_two_swipeable_cards(monkeypatch):
+    """換方向原本要按一次按鈕再打一次 TDX；兩張卡一次給完，用滑的。"""
+    monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=[]))
+    card, _ = await command("@公車/交通客運")
+    assert card["contents"]["type"] == "carousel"
+    cards = card["contents"]["contents"]
+    assert [c["body"]["contents"][0]["text"] for c in cards] == ["往臺北轉運站", "往新竹轉運站"]
+    # 每張卡都帶著自己的標題 —— 滑到哪一張就只看得到那一張。
+    assert {c["header"]["contents"][0]["text"] for c in cards} == {"豪泰 2011 主線"}
+    transport.tdx.bus_arrivals.assert_awaited_once()
+
+    labels = [item["action"]["label"] for item in card["quickReply"]["items"]]
+    assert "切換方向" not in labels and "往新竹轉運站" not in labels
+
+
+async def test_each_direction_lists_its_own_boarding_stops(monkeypatch):
+    monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=[]))
+    card, _ = await command("@公車/交通客運")
+    stops = [
+        [row["contents"][0]["text"] for row in c["body"]["contents"] if row["type"] == "box"]
+        for c in card["contents"]["contents"]
+    ]
+    assert stops == [
+        ["新竹轉運站", "馬偕醫院", "清華大學"],
+        ["臺北轉運站", "清華大學", "馬偕醫院"],
+    ]
