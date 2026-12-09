@@ -164,7 +164,8 @@ def build(conf_path: Path) -> Path:
     (out / "public" / "config.json").write_text(
         json.dumps(public_config, indent=2) + "\n", encoding="utf-8"
     )
-    stamp_policy_version(out / "public" / "privacy.html", version)
+    for filename in ("privacy.html", "privacy-en.html"):
+        stamp_policy_version(out / "public" / filename, version)
     (out / "firebase.json").write_text(
         json.dumps(hosting_config(conf, auth0), indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",

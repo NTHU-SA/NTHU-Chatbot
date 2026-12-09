@@ -5,6 +5,7 @@ const test = require("node:test");
 const { runInNewContext } = require("node:vm");
 
 const source = readFileSync(join(__dirname, "..", "frontend", "js", "dom.js"), "utf8")
+  .replace(/^import .* from "\.\/locale\.js";$/m, "")
   .replaceAll("export ", "");
 
 function setup({ desktop = false, initialMessages = 0 } = {}) {
@@ -56,6 +57,7 @@ function setup({ desktop = false, initialMessages = 0 } = {}) {
       getElementById: node,
       get activeElement() { return focused; },
     },
+    t: (key) => key,
     matchMedia: () => media,
     requestAnimationFrame: (fn) => { frames.push(fn); return frames.length; },
     ResizeObserver: class {

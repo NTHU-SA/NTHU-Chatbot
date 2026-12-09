@@ -58,16 +58,17 @@ def test_config_json_holds_only_public_values(built):
     assert not (built / "public" / "js" / "flex-preview.js").exists()
 
 
-def test_theme_initializes_before_styles_on_both_pages(built):
-    for name in ("index.html", "privacy.html"):
+def test_theme_initializes_before_styles_on_chat_and_policy_pages(built):
+    for name in ("index.html", "privacy.html", "privacy-en.html"):
         html = (built / "public" / name).read_text(encoding="utf-8")
         assert html.index('<script src="./js/theme.js"></script>') < html.index(
             '<link rel="stylesheet" href="./style.css">'
         )
 
 
-def test_privacy_page_shows_the_backend_policy_version(built, monkeypatch):
-    page = built / "public" / "privacy.html"
+@pytest.mark.parametrize("filename", ["privacy.html", "privacy-en.html"])
+def test_privacy_page_shows_the_backend_policy_version(built, filename):
+    page = built / "public" / filename
     assert f"<span data-policy-version>{PRIVACY_POLICY_VERSION}</span>" in page.read_text(
         encoding="utf-8"
     )

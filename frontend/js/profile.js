@@ -1,3 +1,5 @@
+import { errorText, t } from "./locale.js";
+
 // "我的資料": nickname, department and the things the assistant remembers.
 // Used both as the optional first-run step (after consent) and from the sidebar.
 
@@ -33,11 +35,15 @@ function renderMemories(memories) {
     const del = document.createElement("button");
     del.type = "button";
     del.textContent = "×";
-    del.setAttribute("aria-label", `刪除「${memory.value}」`);
+    del.setAttribute("aria-label", t("delete_memory", { value: memory.value }));
     del.addEventListener("click", async () => {
-      await api(`/api/memories/${encodeURIComponent(memory.id)}`, { method: "DELETE" });
-      li.remove();
-      memoryEmpty.hidden = memoryList.children.length > 0;
+      try {
+        await api(`/api/memories/${encodeURIComponent(memory.id)}`, { method: "DELETE" });
+        li.remove();
+        memoryEmpty.hidden = memoryList.children.length > 0;
+      } catch (err) {
+        if (err.message !== "re-login") showError(errorText(err));
+      }
     });
     li.append(text, del);
     memoryList.append(li);
@@ -105,7 +111,7 @@ export async function openProfile({ onboarding = false } = {}) {
         saved = true;
         dlg.close();
       } catch (err) {
-        showError(err.message, err.candidates || []);
+        showError(errorText(err), err.candidates || []);
       }
     };
     form.addEventListener("submit", onSubmit);

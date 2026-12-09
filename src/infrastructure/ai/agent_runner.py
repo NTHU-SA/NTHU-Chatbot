@@ -363,7 +363,9 @@ class AgentRunner:
             await self._ensure_connected()
         except Exception as error:
             logger.error("MCP connect failed: {}", type(error).__name__)
-            yield AgentEvent("error", {"message": MCP_UNAVAILABLE_MESSAGE})
+            yield AgentEvent(
+                "error", {"code": "campus_data_error", "message": MCP_UNAVAILABLE_MESSAGE}
+            )
             return
 
         cap = self._settings.history_message_chars
@@ -522,23 +524,33 @@ class AgentRunner:
             )
 
         except MaxTurnsExceeded:
-            yield AgentEvent("error", {"message": "工具呼叫次數過多，請把問題拆小一點再試。"})
+            yield AgentEvent(
+                "error",
+                {"code": "tool_limit", "message": "工具呼叫次數過多，請把問題拆小一點再試。"},
+            )
         except APIStatusError as error:
             logger.warning("LLM API error: {}", error.status_code)
             if error.status_code in (413, 429):
+                code = "model_limit"
                 message = "這次請求超過模型的額度或大小限制，請縮小問題範圍，或稍等一分鐘再試。"
             elif error.status_code in (401, 403, 404):
+                code = "model_config"
                 message = "模型設定有誤（金鑰或模型名稱），請聯絡管理員。"
             else:
+                code = "model_unavailable"
                 message = "模型服務暫時無法回應，請稍後再試。"
-            yield AgentEvent("error", {"message": message})
+            yield AgentEvent("error", {"code": code, "message": message})
         except AgentsException as error:
             logger.warning("Agent error: {}", type(error).__name__)
-            yield AgentEvent("error", {"message": "模型回覆時發生錯誤，請稍後再試。"})
+            yield AgentEvent(
+                "error", {"code": "model_error", "message": "模型回覆時發生錯誤，請稍後再試。"}
+            )
         except Exception as error:
             logger.error("Unexpected agent failure: {}", type(error).__name__)
             logger.opt(exception=True).debug("Agent failure traceback")
-            yield AgentEvent("error", {"message": "系統暫時無法回應，請稍後再試。"})
+            yield AgentEvent(
+                "error", {"code": "service_error", "message": "系統暫時無法回應，請稍後再試。"}
+            )
         finally:
             try:
                 RUN.reset(token)

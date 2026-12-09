@@ -1,4 +1,6 @@
-// Message bubbles, tool cards, the "思考中" row and quick-reply chips.
+import { language, t } from "./locale.js";
+
+// Message bubbles, tool cards, the t("thinking") row and quick-reply chips.
 
 import { send } from "./chat.js";
 import { el, state } from "./dom.js";
@@ -61,16 +63,16 @@ export function addCopyButton(node, text) {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "msg-action copy-btn";
-  btn.textContent = "複製";
-  btn.setAttribute("aria-label", "複製這則回覆");
+  btn.textContent = t("copy");
+  btn.setAttribute("aria-label", t("copy_reply"));
   btn.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(text);
-      btn.textContent = "已複製";
+      btn.textContent = t("copied");
     } catch (_) {
-      btn.textContent = "無法複製";
+      btn.textContent = t("copy_failed");
     }
-    setTimeout(() => { btn.textContent = "複製"; }, 1500);
+    setTimeout(() => { btn.textContent = t("copy"); }, 1500);
   });
   actionsRow(node).append(btn);
 }
@@ -83,7 +85,7 @@ export function showError(node, message, onRetry) {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "msg-action retry-btn";
-  btn.textContent = "重試";
+  btn.textContent = t("retry");
   btn.addEventListener("click", () => {
     if (state.busy || state.loading) return;
     btn.remove();
@@ -116,17 +118,19 @@ export function renderSuggestions(node, options) {
   }
 }
 
-const MEMORY_LABEL = { nickname: "稱呼", department: "系所", memory: "" };
+const MEMORY_LABELS = new Set(["nickname", "department"]);
 
 // One-line note under a reply when the assistant saved or forgot something.
 export function memoryNote(node, data) {
-  const items = (data.items || []).map((i) => (MEMORY_LABEL[i.kind] ? `${MEMORY_LABEL[i.kind]}「${i.value}」` : `「${i.value}」`));
+  const en = language() === "en";
+  const items = (data.items || []).map(({ kind, value }) => {
+    const quoted = en ? `“${value}”` : `「${value}」`;
+    return MEMORY_LABELS.has(kind) ? t(kind) + (en ? " " : "") + quoted : quoted;
+  });
   if (!items.length) return;
   const note = document.createElement("div");
   note.className = "memory-note";
-  note.textContent = data.action === "forgotten"
-    ? `🗑 已忘記：${items.join("、")}`
-    : `📝 已記住：${items.join("、")}（可在側欄「我的資料」修改）`;
+  note.textContent = t(data.action === "forgotten" ? "forgotten" : "remembered", { items: items.join(en ? ", " : "、") });
   node.append(note);
 }
 
@@ -136,7 +140,7 @@ export function retireSuggestions() {
 }
 
 function toolLabel(status) {
-  return status === "running" ? "正在使用" : status === "ok" ? "已使用" : "呼叫失敗";
+  return t("tool_" + status);
 }
 
 // `done` is null while running, otherwise {ok, duration_ms, result_preview}.
@@ -154,7 +158,13 @@ export function toolNode(name, args, done, isStatic, title) {
   label.textContent = toolLabel(status);
   const nm = document.createElement("span");
   nm.className = "name";
-  nm.textContent = title || name;
+  // For MCP tools, preserve the Chinese source title and use the tool identifier in English.
+  const builtIn = {
+    web_search: ["網頁搜尋", "Web search"], visit_webpage: ["讀取網頁", "Read webpage"],
+    save_profile: ["儲存個人資料", "Save profile"],
+    remember: ["記住資料", "Save a memory"], forget: ["忘記資料", "Forget a memory"],
+  };
+  nm.textContent = language() === "en" ? builtIn[name]?.[1] || name.replaceAll("_", " ") : title || builtIn[name]?.[0] || name;
   nm.title = name;
   summary.append(icon, label, nm);
   if (done && done.duration_ms != null) {
@@ -164,7 +174,7 @@ export function toolNode(name, args, done, isStatic, title) {
     summary.append(dur);
   }
   const pre = document.createElement("pre");
-  pre.textContent = `參數: ${JSON.stringify(args || {}, null, 1)}` + (done && done.result_preview ? `\n結果: ${done.result_preview}` : "");
+  pre.textContent = `${t("tool_args")}: ${JSON.stringify(args || {}, null, 1)}` + (done && done.result_preview ? `\n${t("tool_result")}: ${done.result_preview}` : "");
   d.append(summary, pre);
   return d;
 }
@@ -180,13 +190,13 @@ export function finishTool(node, callId, data) {
   dur.className = "dur";
   dur.textContent = `${(data.duration_ms / 1000).toFixed(1)}s`;
   t.querySelector("summary").append(dur);
-  if (data.result_preview) t.querySelector("pre").textContent += `\n結果: ${data.result_preview}`;
+  if (data.result_preview) t.querySelector("pre").textContent += `\n${t("tool_result")}: ${data.result_preview}`;
 }
 
 // "思考中 · 12s" row shown whenever the model is working but nothing is
 // streaming yet (before the first token, and again after each tool result).
 // When the model streams a reasoning summary it is shown inside the row and
-// the row is kept afterwards as a collapsed "已思考" card.
+// the row is kept afterwards as a collapsed t("thought") card.
 export function showThinking(tools) {
   if (tools.querySelector(".thinking")) return;
   const row = document.createElement("details");
@@ -197,7 +207,7 @@ export function showThinking(tools) {
   icon.innerHTML = TOOL_ICON;
   const label = document.createElement("span");
   label.className = "label";
-  label.textContent = "思考中";
+  label.textContent = t("thinking");
   const dur = document.createElement("span");
   dur.className = "dur";
   summary.append(icon, label, dur);
@@ -225,7 +235,7 @@ export function demoteToProgress(tools, bubble, text) {
   icon.innerHTML = TOOL_ICON;
   const label = document.createElement("span");
   label.className = "label";
-  label.textContent = "過程";
+  label.textContent = t("progress");
   summary.append(icon, label);
   const body = document.createElement("div");
   body.className = "thought";
@@ -253,7 +263,7 @@ export function hideThinking(tools) {
   if (thought && thought.textContent.trim()) {
     row.classList.remove("running", "thinking");
     row.classList.add("ok", "static");
-    row.querySelector(".label").textContent = "已思考";
+    row.querySelector(".label").textContent = t("thought");
     row.open = false;
   } else {
     row.remove();
