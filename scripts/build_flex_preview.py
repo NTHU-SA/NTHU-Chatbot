@@ -178,7 +178,7 @@ async def build_samples() -> list[dict]:
                     "SrcUpdateTime": transport_now.isoformat(),
                 }
                 for (names, _), seconds in zip(
-                    transport.COACH_STOPS.values(), (720, 480, 0), strict=True
+                    transport.COACH_BOARDING[direction], (720, 480, 0), strict=True
                 )
             ]
             with (

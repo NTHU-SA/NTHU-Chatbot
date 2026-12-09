@@ -45,10 +45,20 @@ CITY_STOPS = {
     "nthu": (("清華大學",), "NTHU"),
     "station": (("新竹轉運站",), "Hsinchu Bus Station"),
 }
-COACH_STOPS = {
-    "nthu": (("清華大學",), "NTHU"),
-    "mackay": (("馬偕醫院",), "MacKay Hospital"),
-    "station": (("新竹轉運站",), "Hsinchu Bus Station"),
+# 每個方向只列**可以上車**的站，終點不列 —— 沒有人在終點站等車。
+# 往臺北：從新竹轉運站發車，沿途經馬偕、清華，終點臺北轉運站不列。
+# 往新竹：從臺北轉運站發車，沿途經清華、馬偕，終點新竹轉運站不列。
+COACH_BOARDING = {
+    "1": (
+        (("新竹轉運站",), "Hsinchu Bus Station"),
+        (("馬偕醫院",), "MacKay Hospital"),
+        (("清華大學",), "NTHU"),
+    ),
+    "0": (
+        (("臺北轉運站",), "Taipei Bus Station"),
+        (("清華大學",), "NTHU"),
+        (("馬偕醫院",), "MacKay Hospital"),
+    ),
 }
 BIKE_STOPS = {
     "north": ("清華大學(北校門)", "NTHU North Gate"),
@@ -382,9 +392,7 @@ async def coach_view(event):
         ),
         back(lang),
     ]
-    stops = list(COACH_STOPS.values())
-    if direction == "1":
-        stops.reverse()
+    stops = COACH_BOARDING[direction]
     names = tuple(names[0] for names, _ in stops)
     grouped = {}
     failure = ""
