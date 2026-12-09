@@ -18,7 +18,7 @@ from templates.messages.bus_message import (
     bus_menu_bubble,
     bus_reply,
     direction_bubble,
-    direction_prompt,
+    direction_title,
     message_language,
     runs_today,
     short_stop,
@@ -199,7 +199,7 @@ def select_route(event):
     )
     return [
         FlexMessage(
-            alt_text=direction_prompt(lang),
+            alt_text=direction_title(lang),
             contents=FlexContainer.from_dict(direction_bubble(lang)),
             quick_reply=quick_reply,
         )
