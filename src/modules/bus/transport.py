@@ -165,6 +165,7 @@ def campus_day_menu(event):
             ]
         ],
         actions=[back(lang, "校車", **params)],
+        recommend_first=True,
     )
 
 
@@ -332,7 +333,10 @@ async def city_view(event):
                 )
             )
         return transport_card(
-            title, choices=choices, actions=[back(lang, view, stop=stop, direction=direction)]
+            title,
+            choices=choices,
+            actions=[back(lang, view, stop=stop, direction=direction)],
+            recommend_first=True,
         )
     note = (
         updated((v["stamp"] for v in views[:8]), lang)

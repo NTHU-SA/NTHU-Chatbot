@@ -27,14 +27,20 @@ def transport_card(
     rows: list[tuple[str, str]] | None = None,
     note: str = "",
     actions: list[dict] | None = None,
+    recommend_first: bool = False,
 ) -> list[FlexMessage]:
+    """`recommend_first` 只在第一個選項真的是預設時才給。
+
+    實心按鈕是在說「多數人要的是這個」。平行的選項（站牌、路線編號）沒有這種
+    關係，強調第一個只會讓人以為自己選錯。
+    """
     contents = []
     for label, value in rows or []:
         contents.append(
             inset([text(value, size="value", weight="bold"), text(label, color="muted")])
         )
     contents.extend(
-        button(choice, primary=not rows and index == 0)
+        button(choice, primary=recommend_first and not rows and index == 0)
         for index, choice in enumerate(choices or [])
     )
     if note:

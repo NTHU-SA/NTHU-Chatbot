@@ -393,3 +393,27 @@ async def test_shuttle_entry_starts_with_directions_and_carries_ancillary_links(
         "Transport menu",
     ]
     assert actions[-1]["data"] == "v=1&a=transport.open&lang=en"
+
+
+def _styles(message: dict) -> list[str]:
+    return [
+        item["style"]
+        for item in message["contents"]["body"]["contents"]
+        if item["type"] == "button"
+    ]
+
+
+async def test_parallel_stop_choices_are_all_weighted_the_same():
+    """四個站牌沒有主次之分，實心第一顆會讓人以為多數人選那個。"""
+    card, content = await command("@公車/交通市公車")
+    assert "新竹市公車" in content
+    styles = _styles(card)
+    assert len(styles) == 4
+    assert len(set(styles)) == 1
+
+
+async def test_a_real_default_still_gets_the_solid_button():
+    """「今日接下來班次」和「所有路線」確實是預設，強調它們是對的。"""
+    timetable, content = await command("@公車/交通班表")
+    assert "校車班表" in content or "Shuttle" in content
+    assert _styles(timetable)[0] != _styles(timetable)[1]
