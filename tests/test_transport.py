@@ -8,6 +8,7 @@ import pytest
 from src.app.handlers.command_handler import command_handler
 from src.infrastructure.transport.tdx import TdxClient, TransportUnavailable
 from src.modules.bus import bus, transport
+from templates.messages.flex_theme import FLEX_THEME
 
 NOW = datetime(2026, 12, 6, 13, 0, tzinfo=UTC)
 
@@ -436,3 +437,24 @@ async def test_each_direction_lists_its_own_boarding_stops(monkeypatch):
         ["新竹轉運站", "馬偕醫院", "清華大學"],
         ["臺北轉運站", "清華大學", "馬偕醫院"],
     ]
+
+
+async def test_every_card_wears_the_same_header_colour(monkeypatch):
+    """表格卡原本把標題改成白底，全 bot 只有它們三張是這樣。"""
+    monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=[]))
+    monkeypatch.setattr(transport.tdx, "bikes", AsyncMock(return_value=([], [])))
+    tint = FLEX_THEME["colors"]["tint"]
+    tables = {"@公車/交通市公車 stop=nthu", "@公車/交通客運", "@公車/交通YouBike"}
+    for cmd in {"@公車", "@公車/交通市公車"} | tables:
+        message, _ = await command(cmd)
+        container = message["contents"]
+        cards = container["contents"] if container["type"] == "carousel" else [container]
+        for card in cards:
+            assert card["header"]["backgroundColor"] == tint, cmd
+            # 只有標題染色：表格卡的內容仍是白底，選單卡維持原本的淺灰。
+            body = card["styles"]["body"]["backgroundColor"]
+            assert body == (
+                FLEX_THEME["colors"]["surface"]
+                if cmd in tables
+                else FLEX_THEME["colors"]["background"]
+            ), cmd
