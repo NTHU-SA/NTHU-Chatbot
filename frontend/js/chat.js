@@ -1,3 +1,5 @@
+import { errorText, t } from "./locale.js";
+
 // Session list, opening/creating/deleting sessions, and sending a message
 // with the streamed (SSE) reply.
 
@@ -19,6 +21,11 @@ export async function loadSessions() {
   renderSessionList();
 }
 
+function sessionTitle(session) {
+  const title = session?.title;
+  return !title || (session.message_count === 0 && title === "新對話") ? t("new_chat") : title;
+}
+
 function renderSessionList() {
   el.sessionList.innerHTML = "";
   for (const s of state.sessions) {
@@ -27,14 +34,14 @@ function renderSessionList() {
     const btn = document.createElement("button");
     btn.className = "sess-btn";
     btn.type = "button";
-    btn.textContent = s.title || "新對話";
+    btn.textContent = sessionTitle(s);
     if (s.id === state.current) btn.setAttribute("aria-current", "true");
     btn.addEventListener("click", () => { openSession(s.id); closeSidebar(); });
     const del = document.createElement("button");
     del.className = "del-btn";
     del.type = "button";
     del.textContent = "×";
-    del.setAttribute("aria-label", "刪除對話");
+    del.setAttribute("aria-label", t("delete_chat"));
     del.addEventListener("click", () => deleteSession(s.id));
     li.append(btn, del);
     el.sessionList.append(li);
@@ -72,7 +79,7 @@ export async function openSession(id) {
   setLoading(true);
   state.current = id;
   const s = state.sessions.find((x) => x.id === id);
-  el.title.textContent = (s && s.title) || "新對話";
+  el.title.textContent = sessionTitle(s);
   renderSessionList();
   clearMessages();
   showLoading(true);
@@ -122,7 +129,7 @@ async function resyncSessions() {
 }
 
 async function deleteSession(id) {
-  if (!(await confirmDialog("確定要刪除這個對話嗎？"))) return;
+  if (!(await confirmDialog(t("confirm_delete_chat")))) return;
   await api(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
   state.sessions = state.sessions.filter((s) => s.id !== id);
   if (state.current === id) {
@@ -227,7 +234,7 @@ async function generate(text, node, { isRetry = false, retryOf = null } = {}) {
         case "error":
           hideThinking(tools);
           // The user message is already stored; retrying must not store it again.
-          showError(node, data.message, retryHere);
+          showError(node, errorText(data, "service_error"), retryHere);
           break;
       }
     });
@@ -238,7 +245,7 @@ async function generate(text, node, { isRetry = false, retryOf = null } = {}) {
     if (s && s.message_count === 0) {
       await loadSessions();
       const cur = state.sessions.find((x) => x.id === sessionId);
-      if (cur && state.current === sessionId) el.title.textContent = cur.title;
+      if (cur && state.current === sessionId) el.title.textContent = sessionTitle(cur);
     } else if (s) {
       s.message_count += retryOf ? 1 : 2;
     }
@@ -257,18 +264,18 @@ async function generate(text, node, { isRetry = false, retryOf = null } = {}) {
       return;
     }
     if (err.code === "consent_required") {
-      showError(node, "請先同意隱私權政策，再重新送出一次。");
+      showError(node, t("consent_required"));
       requestConsent(err.version);
       return;
     }
     if (err.message === "re-login") {
-      showError(node, "登入已過期，重新登入中…");
+      showError(node, t("login_expired"));
     } else if (err.status === 429) {
-      // Daily quota (server sends a Chinese message) or the per-instance burst limiter.
-      const quota = /額度/.test(err.message);
-      showError(node, quota ? err.message : "訊息傳得有點快，等幾秒再試一次。", quota ? null : retryHere);
+      // Accept the previous server’s quota response during a rolling deployment.
+      const quota = err.code === "daily_quota" || err.dailyQuota;
+      showError(node, t(quota ? "daily_quota" : "too_fast"), quota ? null : retryHere);
     } else {
-      showError(node, `發生錯誤：${err.message}`, retryHere);
+      showError(node, t("generic_error", { detail: errorText(err) }), retryHere);
     }
   } finally {
     hideThinking(tools);

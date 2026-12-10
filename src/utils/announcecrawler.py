@@ -19,7 +19,7 @@ async def get(
     department_name,
     announcement_title,
     language: str = "zh-tw",
-    alttext: str = "清華校園情報員",
+    alttext: str | None = None,
 ):
     """
     取得 Rpage 公告的資料，並且轉換成 Soft Glass Flex 輪播。
@@ -46,7 +46,8 @@ async def get(
             link = article.get("link") or board.get("link")
             if not link:
                 continue
-            title = article.get("title") or ui("未命名公告", "Untitled notice")
+            title = ui(article.get("title"), article.get("title_en") or article.get("title"))
+            title = title or ui("未命名公告", "Untitled notice")
             if len(title) > 40:
                 title = title[:37] + "..."
             columns.append(
@@ -65,13 +66,9 @@ async def get(
             )
         )
 
+    alttext = alttext or ui("清華校園情報員", "NTHU campus assistant")
     carousel_template = carousel_message(
-        alt_text=ui(
-            alttext,
-            {"清華校內工讀": "Campus jobs", "清華藝文活動": "Arts and culture"}.get(
-                alttext, "Shuttle notices"
-            ),
-        ),
+        alt_text=alttext,
         sender=Sender(name=ui(alttext, "NTHU notices")),
         columns=columns[:10],
     )

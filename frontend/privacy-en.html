@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Privacy Policy | NTHU Campus Assistant</title>
+  <script src="./js/theme.js"></script>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./privacy.css">
+</head>
+<body>
+  <main class="policy">
+    <p><a href="./privacy.html" lang="zh-Hant" hreflang="zh-Hant">繁體中文</a></p>
+    <p class="policy-draft">Draft. The National Tsing Hua University Student Association will review and finalize this policy before the official launch.</p>
+    <h1>NTHU Campus Assistant Privacy Policy</h1>
+    <p class="policy-meta">Version <span data-policy-version>4</span> · Effective on the official launch date</p>
+
+    <p>The NTHU Campus Assistant (the Service) is a LINE chatbot and web chat for campus information provided by the National Tsing Hua University Student Association (we). You can open the web chat in LINE or in a regular browser.
+      We provide the following notice before collecting your personal data under Article 8 of Taiwan’s Personal Data Protection Act.</p>
+
+    <h2>1. Who collects your data</h2>
+    <p>National Tsing Hua University Student Association. Contact <a href="mailto:it@nthusa.tw">it@nthusa.tw</a>.</p>
+
+    <h2>2. Why we collect data</h2>
+    <ul>
+      <li>Provide campus information and AI chat. The statutory purposes are 069 (contracts, quasi-contracts, or other legal relationships) and 135 (information and communications services).</li>
+      <li>Keep the Service secure and prevent abuse through daily usage limits and anomaly detection.</li>
+      <li>Use de-identified statistics to improve the Service and manage costs.</li>
+    </ul>
+
+    <h2>3. What we collect</h2>
+    <ul>
+      <li><strong>Sign-in account data.</strong> The Service uses the Student Association’s single sign-on service, NTHUSA ID, provided through Auth0. You can sign in with LINE or Google. Opening the Service in LINE signs you in with your LINE account. The Service receives:
+        <ul>
+          <li>Your NTHUSA ID, the identifier shared across Student Association systems. The Service uses it to store your data.</li>
+          <li>Your display name and profile picture URL.</li>
+          <li>If your NTHUSA ID is linked to LINE, your internal LINE user identifier, used to recognize the same person in LINE chat.</li>
+        </ul>
+        The Service does not receive your password or email address. LINE and Google sign-ins linked to the same NTHUSA ID share conversation and personalization data. The single sign-on service manages account links, and the Service syncs any changes at your next sign-in.</li>
+      <li><strong>Conversation content.</strong> The messages you enter in web chat, AI replies, and which campus data was consulted while answering.</li>
+      <li><strong>Personalization data you provide (optional).</strong> Your preferred name, department, and things you explicitly ask the assistant to remember, up to 20 entries of 100 characters each. The Service provides this data to the AI when you use web chat to personalize replies. You can edit or remove it at any time in My profile.</li>
+      <li><strong>Usage records.</strong> When you use the Service, daily usage counts, and which command features are used.</li>
+      <li><strong>Device environment (only when opened in LINE).</strong> Operating system type, LINE app version, and interface language. We do not collect group or chat identifiers.</li>
+      <li>When you send messages or use <code>@</code> commands in LINE chat, we only count daily totals, such as total messages and how often each command feature was used. We do not log who used them or save their content. We do not create or store data about other group members.</li>
+    </ul>
+
+    <h2>4. Retention, locations, recipients and processing</h2>
+    <ul>
+      <li><strong>Retention.</strong> Conversation and personalization data are kept until you delete the item or your account. Each user can keep up to 50 conversations. The least recently updated conversation is automatically removed if you exceed this limit.
+        Daily usage counts are automatically deleted after eight days, and account security records after one year. All data is deleted when the Service ends.
+        To prevent evasion of daily limits by recreating an account, we keep the date and count of that day’s AI usage under a hash that does not directly identify you until the following day, when it is automatically deleted.</li>
+      <li><strong>Locations and recipients.</strong>
+        <ul>
+          <li>Data is stored in Google Cloud’s Tokyo region in Japan.</li>
+          <li>The Student Association’s single sign-on service uses the Japan region of <strong>Auth0 (Okta, Inc.)</strong>. Auth0 retains sign-in account data, such as the name and profile picture from LINE or Google and the Google account email address, account links, and sign-in records. Retention and deletion follow the Student Association’s single sign-on rules.</li>
+          <li>Your question and recent conversation content are sent to <strong>OpenAI (United States)</strong> to generate AI replies. Under OpenAI’s API policy, this data is not used to train models.</li>
+          <li>AI-generated query parameters, such as stop names or course keywords, are sent to NTHU’s campus data services without your identity information.</li>
+        </ul>
+      </li>
+      <li><strong>Processing.</strong> Processing is automated. Student Association maintainers access data only when necessary for debugging or handling complaints, and such access is logged. We do not sell your data or use it for advertising.</li>
+    </ul>
+
+    <h2>5. Your rights</h2>
+    <p>Under Article 3 of Taiwan’s Personal Data Protection Act, you can request to inspect or review your personal data, receive a copy, supplement or correct it, stop its collection, processing or use, and delete it.</p>
+    <ul>
+      <li>Use <strong>Delete all my data</strong> in the web chat sidebar for immediate and permanent deletion. On mobile, open the menu in the upper left.
+        This deletes all data stored by the Service. You cannot use the same NTHUSA ID again for ten minutes. After that, you can sign in with a fresh account that has no saved data.
+        This does not delete the NTHUSA ID or account links in the Student Association’s single sign-on service (Auth0). Contact us at the address above to request their deletion.</li>
+      <li>For other requests, contact us at the address above.</li>
+    </ul>
+
+    <h2>6. If you choose not to provide data</h2>
+    <p>You can decline this policy. You will still be able to use <code>@</code> commands in LINE to find information about buses, restaurants and other campus services. Web AI chat requires consent.</p>
+
+    <h2>7. Security measures</h2>
+    <p>Data is encrypted in transit. The database permits no direct external access and can only be accessed through authenticated servers. All access keys are stored in a cloud key management service.</p>
+
+    <h2>8. Policy updates</h2>
+    <p>If we make material changes to this policy, we will update its version and ask you to read and accept it before you next use AI chat.</p>
+  </main>
+</body>
+</html>

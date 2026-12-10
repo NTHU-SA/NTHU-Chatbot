@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from linebot.v3.messaging import FlexContainer
 
+from src.app.handlers.postbacks import encode
 from src.modules.bus import bus
 from templates.messages.bus_message import (
     BUS_TYPE_NAMES,
@@ -452,8 +453,8 @@ def test_direction_actions_live_only_in_the_quick_reply():
     assert message.type == "flex"
     assert message.contents.footer is None
     assert [item.action.data for item in message.quick_reply.items] == [
-        "@公車/選擇站點 direction=up",
-        "@公車/選擇站點 direction=down",
+        encode("shuttle.stops", "zh", direction="up"),
+        encode("shuttle.stops", "zh", direction="down"),
     ]
 
 
@@ -467,7 +468,9 @@ def test_english_direction_actions_preserve_language_and_filters():
         "⬇️ Downhill · N Gate",
     ]
     assert all(len(action.label) <= 20 for action in actions)
-    assert actions[0].data == ("@公車/選擇站點 direction=up route=main day=weekend lang=en")
+    assert actions[0].data == encode(
+        "shuttle.stops", "en", direction="up", route="main", day="weekend"
+    )
 
 
 def test_direction_quick_replies_name_where_each_one_goes():
@@ -488,8 +491,10 @@ async def test_stop_selection_stays_a_quick_reply_only():
     assert len(messages) == 1
     assert messages[0].type == "text"
     assert [item.action.data for item in messages[0].quick_reply.items] == [
-        "@公車/查詢站點與方向 stop_name=北校門口 direction=down",
-        "@公車/查詢站點與方向 stop_name=教育學院大樓&南門停車場 direction=down",
+        encode("shuttle.arrivals", "zh", direction="down", stop="north"),
+        encode("shuttle.arrivals", "zh", direction="down", stop="south"),
+        encode("shuttle.direction", "zh"),
+        encode("transport.shuttle", "zh"),
     ]
 
 
@@ -517,7 +522,9 @@ def test_arrival_cards_have_no_buttons_of_their_own():
 
 def test_the_notice_bubble_still_offers_a_way_out():
     bubble = no_bus_bubble("綜二館", "下山", state="no_service", direction="down")
-    assert bubble["footer"]["contents"][0]["action"]["data"] == "@公車/選擇站點 direction=down"
+    assert bubble["footer"]["contents"][0]["action"]["data"] == encode(
+        "shuttle.stops", "zh", direction="down"
+    )
 
 
 def test_module_menu_replaces_the_generated_carousel_with_one_card():
@@ -786,4 +793,4 @@ async def test_announcements_come_from_the_bus_board_not_the_catch_all_one():
     """事務組「最新公告」混著垃圾清運與環境消毒，公車有自己的看板。"""
     with patch.object(bus.announcecrawler, "get", new=AsyncMock()) as get:
         await bus.bus_announce(SimpleNamespace(params={}))
-    get.assert_awaited_once_with("事務組", "校園公車暨巡迴公車公告")
+    get.assert_awaited_once_with("事務組", "校園公車暨巡迴公車公告", alttext="清華校園情報員")

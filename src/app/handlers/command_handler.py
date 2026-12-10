@@ -10,12 +10,19 @@ from linebot.v3.messaging import (
     Action,
     CarouselColumn,
     FlexMessage,
-    MessageAction,
 )
 
 from log import logger
-from src.app.handlers.postbacks import localize_actions
-from src.core.locale import current_locale, ui
+from src.app.handlers.postbacks import (
+    ENGLISH_COMMANDS,
+    DecodedPostback,
+    button_action,
+    decode,
+    reply_language,
+)
+from src.core.locale import current_locale
+from src.core.locale import message as copy
+from src.core.locale import ui
 from src.modules.menu_translations import MENUS, MODULES
 from templates.messages.flex_theme import carousel_message, theme_signature
 
@@ -28,6 +35,7 @@ class MenuInfo:
     description: str
     actions: list[Action]
     image_url: str | None = None
+    key: str | None = None
 
 
 @dataclass
@@ -61,7 +69,7 @@ class CommandEvent:
         self.message = text
         self.params = params
         self.run = run
-        self.locale = params.get("lang", current_locale.get())
+        self.locale = current_locale.get()
 
 
 class CommandHandlerError(Exception):
@@ -159,6 +167,8 @@ class CommandHandler:
         description: str,
         actions: list[Action],
         image_url: str | None = None,
+        *,
+        menu_key: str | None = None,
     ) -> Callable:
         """添加帶選單資訊的命令裝飾器。
 
@@ -176,6 +186,7 @@ class CommandHandler:
                 description=description,
                 actions=actions,
                 image_url=image_url,
+                key=menu_key,
             )
             if isinstance(name, list):
                 command_names = [n.strip() for n in name]
@@ -243,28 +254,20 @@ class CommandHandler:
             return False
         return any(cmd.menu_info is not None for cmd in module_config.commands.values())
 
-    def _create_carousel_column(self, command: Command, prefix: str) -> CarouselColumn:
+    def _create_carousel_column(self, command: Command) -> CarouselColumn:
         """創建輪播選單列。"""
-        if not command.menu_info:
-            default_text = f"{self.command_prefix}{prefix}/{command.names[0]}"
-            actions = [MessageAction(label=command.names[0], text=default_text)]
-        else:
-            actions = command.menu_info.actions
-
-        translation = MENUS.get(command.names[0]) if current_locale.get() == "en" else None
-        if translation:
-            return CarouselColumn(
-                title=translation[0],
-                text=translation[1],
-                actions=[a.copy(update={"label": translation[2]}) for a in actions],
-                thumbnail_image_url=command.menu_info.image_url,
-            )
-
+        info = command.menu_info
+        translation = MENUS.get(info.key) if current_locale.get() == "en" else None
+        title, description, label = translation or (info.title, info.description, None)
+        actions = []
+        for action in info.actions:
+            if action.type == "postback" and action.data.startswith("v="):
+                spec = decode(action.data)
+                actions.append(button_action(spec.action, label or action.label, **spec.params))
+            else:
+                actions.append(action.copy(update={"label": label}) if label else action)
         return CarouselColumn(
-            title=(command.menu_info.title if command.menu_info else command.names[0]),
-            text=(command.menu_info.description if command.menu_info else ""),
-            actions=actions,
-            thumbnail_image_url=(command.menu_info.image_url if command.menu_info else None),
+            title=title, text=description, actions=actions, thumbnail_image_url=info.image_url
         )
 
     async def auto_generate_default_menu(self, module: str) -> list[FlexMessage]:
@@ -289,7 +292,7 @@ class CommandHandler:
             raise ValueError(f"模組 {module} 未配置前綴")
 
         commands = {id(cmd): cmd for cmd in module_config.commands.values() if cmd.menu_info}
-        menu_columns = [self._create_carousel_column(cmd, prefix) for cmd in commands.values()]
+        menu_columns = [self._create_carousel_column(cmd) for cmd in commands.values()]
 
         if not menu_columns:
             raise ValueError(f"{prefix} 模組沒有可用的選單資訊")
@@ -308,12 +311,19 @@ class CommandHandler:
         for locale in ("zh", "en"):
             self._menu_cache.pop((module, locale), None)
 
-    def parse_command(self, message: str) -> tuple[str, str, str, dict]:
+    def parse_command(self, message: str | DecodedPostback) -> tuple[str, str, str, dict]:
         """解析命令字串。
 
         從使用者輸入的訊息中解析出模組名稱、前綴、命令名稱和參數。
         支援解析 `key=value` 格式的參數。
         """
+        if isinstance(message, DecodedPostback):
+            module, prefix, name, _ = self.parse_command(message.command)
+            return module, prefix, name, message.params | {"lang": message.lang}
+        head, separator, tail = message.partition(" ")
+        if head in ENGLISH_COMMANDS:
+            message = ENGLISH_COMMANDS[head] + separator + tail
+
         if not message.startswith(self.command_prefix):
             return "", "", "", {}
 
@@ -352,6 +362,8 @@ class CommandHandler:
             command_name = command_string.strip()
 
         module = self.prefix_to_module_name.get(prefix, "")
+        if module == "map" and "query" in params:
+            params["query"] = params["query"].replace("_space_", " ")
         return module, prefix, command_name, params
 
     async def execute_command(
@@ -403,28 +415,24 @@ class CommandHandler:
                     return module_config.default_reply(command_event)
             raise CommandNotFoundError(prefix, command_name)
 
-    async def process_message(self, message: str, user_id: str, run=None):
+    async def process_message(self, message: str | DecodedPostback, user_id: str | None, run=None):
         """處理訊息入口。
 
         接收使用者輸入的訊息，解析命令並執行對應的處理函數。`run` 會交給指令的
         `CommandEvent.run`，見該處說明。
         """
         module, prefix, command_name, params = self.parse_command(message)
-        lang = params.get("lang", "en" if command_name == "transport" else current_locale.get())
-        lang = lang if lang in {"zh", "en"} else "zh"
+        explicit = message.lang if isinstance(message, DecodedPostback) else reply_language(message)
+        lang = explicit or current_locale.get()
         token = current_locale.set(lang)
         try:
+            text = message.command if isinstance(message, DecodedPostback) else message
+            params = params | {"lang": lang}
             result = await self.execute_command(
-                module, prefix, command_name, user_id, message, params, run
+                module, prefix, command_name, user_id, text, params, run
             )
-            if not result or isinstance(result, str):
-                return result
-            messages = []
-            for message in result:
-                payload = message.to_dict()
-                localize_actions(payload, lang)
-                messages.append(type(message).from_dict(payload))
-            return messages
+            # A few legacy commands yield image messages.
+            return list(result) if result and not isinstance(result, (str, list)) else result
         except ModuleNotFoundError as e:
             # 例外訊息含使用者輸入的指令文字：只記錄類型
             logger.warning("處理訊息失敗: {}", type(e).__name__)
@@ -440,7 +448,7 @@ class CommandHandler:
             return ui("指令處理錯誤，請稍後再試。", "Command failed. Please try again.")
         except Exception as e:
             logger.error("處理訊息時發生未預期錯誤: {}", type(e).__name__)
-            return ui("處理訊息時發生錯誤，請稍後再試。", "Something went wrong. Please try again.")
+            return copy("error.unexpected")
         finally:
             current_locale.reset(token)
 

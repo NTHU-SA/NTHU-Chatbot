@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from src.app.handlers.command_handler import command_handler
+from src.app.handlers.postbacks import DecodedPostback, decode
 from src.infrastructure.transport.tdx import TdxClient, TransportUnavailable
 from src.modules.bus import bus, transport
 from templates.messages.flex_theme import FLEX_THEME
@@ -377,8 +378,6 @@ async def test_city_compares_next_arrivals_and_links_to_remaining_routes(monkeyp
     assert [c["text"] for c in rows[0]["contents"]] == ["10", "To Science Park", "Arriving"]
     assert rows[1]["contents"][0]["text"] == "1"
     picker = card["quickReply"]["items"][2]["action"]["data"]
-    from src.app.handlers.postbacks import decode
-
     choices, _ = await command(decode(picker))
     next_page = choices["contents"]["body"]["contents"][-1]["action"]
     assert next_page["label"] == "Next page"
@@ -398,6 +397,24 @@ async def test_shuttle_entry_starts_with_directions_and_carries_ancillary_links(
         "Transport menu",
     ]
     assert actions[-1]["data"] == "v=1&a=transport.open&lang=en"
+
+
+async def test_city_route_picker_filters_direction_before_listing_routes(monkeypatch):
+    data = [
+        {"Direction": 0, "RouteName": {"Zh_tw": "83"}},
+        {"Direction": 1, "RouteName": {"Zh_tw": "181"}},
+    ]
+    arrivals = AsyncMock(return_value=data)
+    monkeypatch.setattr(transport.tdx, "bus_arrivals", arrivals)
+    monkeypatch.setenv("TRANSPORT_ENABLED", "true")
+    payload = DecodedPostback(
+        "transport.city", "en", {"stop": "north", "direction": "0", "route": "83", "choose": "1"}
+    )
+    (message,) = await command_handler.process_message(payload, None)
+    buttons = [item.action for item in message.contents.body.contents if item.type == "button"]
+    assert [item.label for item in buttons] == ["All routes", "83"]
+    assert decode(buttons[-1].data).params == {"stop": "north", "direction": "0", "route": "83"}
+    arrivals.assert_awaited_once_with("city", "", transport.CITY_STOPS["north"][0])
 
 
 async def test_an_outage_is_stated_once_not_once_per_station(monkeypatch):

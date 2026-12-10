@@ -1,3 +1,5 @@
+import { errorText, t } from "./locale.js";
+
 // Privacy-policy consent and deleting all of the user's data.
 // The backend enforces consent (403 consent_required); this module only shows
 // the screen and records the user's choice.
@@ -68,7 +70,7 @@ export function requestConsent(required) {
 export async function deleteAllData() {
   closeSidebar();
   const ok = await confirmDialog(
-    "將永久刪除你的所有對話、設定與使用紀錄，無法復原。確定要刪除嗎？", "永久刪除");
+    t("confirm_delete_data"), t("delete_forever"));
   if (!ok) return;
   await finishDeletion();
 }
@@ -76,14 +78,14 @@ export async function deleteAllData() {
 // Also used when the page opens on an account whose earlier deletion did not
 // finish (403 account_deleting): the backend only accepts DELETE /api/me then.
 export async function finishDeletion() {
-  showOverlay("刪除中…");
+  showOverlay(t("deleting"));
   try {
     await api("/api/me", { method: "DELETE" });
   } catch (err) {
     if (err.message === "re-login") return;
-    showOverlay(err.message || "刪除沒有完成，請再試一次。", true, finishDeletion);
+    showOverlay(errorText(err, "deletion_incomplete"), true, finishDeletion);
     return;
   }
-  showOverlay("你的資料已全部刪除，正在登出…");
+  showOverlay(t("deletion_logout"));
   await logoutAfterDeletion();
 }

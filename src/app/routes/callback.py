@@ -6,6 +6,8 @@ from google.api_core.exceptions import GoogleAPICallError
 from linebot.v3.exceptions import InvalidSignatureError
 from linebot.v3.messaging import (
     ApiException,
+    QuickReply,
+    QuickReplyItem,
     ReplyMessageRequest,
     ShowLoadingAnimationRequest,
     TextMessage,
@@ -21,10 +23,10 @@ from linebot.v3.webhooks import (
 from log import logger
 from src.app.background import BackgroundWrites
 from src.app.handlers.command_handler import command_handler
-from src.app.handlers.postbacks import decode, reply_language
+from src.app.handlers.postbacks import DecodedPostback, button_action, decode, reply_language
 from src.application.models.identity import AccountDisabledError
 from src.application.services.usage_stats import FOLLOW, MESSAGE, POSTBACK, UNFOLLOW
-from src.core.locale import current_locale
+from src.core.locale import COPY, current_locale, message
 from templates.messages import open_web_chat
 from templates.messages.onboarding_message import welcome_messages
 
@@ -32,9 +34,56 @@ router = APIRouter()
 
 # 不用加 @ 也能叫出使用說明的關鍵字
 HELP_KEYWORDS = {"說明", "使用說明", "幫助", "help", "?", "？"}
-MODULE_DISABLED_MESSAGE = "這個功能暫停使用中，請稍後再試。"
+MODULE_DISABLED_MESSAGE = COPY["error.disabled"][0]
 # Rich menu 的切換按鈕（RichMenuSwitchAction）也會送 postback；切換由 LINE 完成，不需要回覆
-RICH_MENU_SWITCH_DATA = {"menu-main", "menu-more"}
+MENU_LOCALES = {
+    "menu-main": "zh",
+    "menu-more": "zh",
+    "menu-main-en": "en",
+    "menu-more-en": "en",
+}
+MENU_TIMEOUT_SECONDS = 1
+
+
+def menu_switch(data):
+    target, _, suffix = data.partition("&from=")
+    if target in MENU_LOCALES and suffix in {"", "zh", "en"}:
+        return target, suffix or None
+    return None
+
+
+async def linked_menu_locale(event, state):
+    source = event.source
+    line_id = getattr(source, "user_id", None)
+    if getattr(source, "type", None) != "user" or not line_id:
+        return "zh"
+    try:
+        async with asyncio.timeout(MENU_TIMEOUT_SECONDS):
+            linked = await state.messaging_api.get_rich_menu_id_of_user(line_id)
+            menu_id = linked.rich_menu_id
+            if isinstance(menu_id, str) and menu_id:
+                menu = await state.messaging_api.get_rich_menu(menu_id)
+                name = menu.name
+                if isinstance(name, str):
+                    return MENU_LOCALES.get(name.split(":", 1)[0], "zh")
+    except (ApiException, ClientError, TimeoutError, ValueError) as error:
+        if not isinstance(error, ApiException) or error.status != 404:
+            logger.warning("Rich Menu language lookup failed: {}", type(error).__name__)
+    return "zh"
+
+
+async def event_locale(event, state):
+    if isinstance(event, PostbackEvent):
+        data = event.postback.data
+        switch = menu_switch(data)
+        if switch and (event.postback.params or {}).get("status") not in {None, "SUCCESS"}:
+            return switch[1] or await linked_menu_locale(event, state)
+        return reply_language(data) or "zh"
+    if isinstance(event, MessageEvent) and isinstance(event.message, TextMessageContent):
+        return reply_language(event.message.text) or await linked_menu_locale(event, state)
+    if isinstance(event, FollowEvent):
+        return await linked_menu_locale(event, state)
+    return "zh"
 
 
 async def resolve_user(event, state) -> str | None:
@@ -77,7 +126,9 @@ async def handle_callback(request: Request):
     state = request.app.state
     writes = BackgroundWrites()
     for event in events:
+        token = current_locale.set("zh")
         try:
+            current_locale.set(await event_locale(event, state))
             user_id = await resolve_user(event, state)
             if isinstance(event, MessageEvent) and isinstance(event.message, TextMessageContent):
                 await handle_message(event, state, user_id, writes)
@@ -100,36 +151,29 @@ async def handle_callback(request: Request):
         ) as error:
             logger.error("Webhook event failed: {}", type(error).__name__)
             if getattr(event, "reply_token", None):
-                data = getattr(getattr(event, "postback", None), "data", "") or getattr(
-                    getattr(event, "message", None), "text", ""
-                )
-                error_text = (
-                    "Something went wrong. Please try again."
-                    if reply_language(data) == "en"
-                    else "處理訊息時發生錯誤，請稍後再試。"
-                )
                 try:
                     await state.messaging_api.reply_message(
                         ReplyMessageRequest(
                             reply_token=event.reply_token,
-                            messages=[TextMessage(text=error_text)],
+                            messages=[TextMessage(text=message("error.unexpected"))],
                         )
                     )
                 except (ApiException, ClientError, TimeoutError) as reply_error:
                     logger.error("Error reply failed: {}", type(reply_error).__name__)
+        finally:
+            current_locale.reset(token)
 
     await writes.drain()
     return "OK"
 
 
-async def run_command(text: str, user_id: str | None, state, writes: BackgroundWrites):
+async def run_command(
+    text: str | DecodedPostback, user_id: str | None, state, writes: BackgroundWrites
+):
     """執行 `@` 指令；模組在 Firestore 被停用時回固定訊息，並非同步累計模組的使用總數。"""
-    module, _, name, params = command_handler.parse_command(text)
-    lang = params.get("lang", "en" if name == "transport" else current_locale.get())
+    module, _, _, _ = command_handler.parse_command(text)
     if module and not await state.module_registry.is_enabled(module):
-        return (
-            "This feature is temporarily unavailable." if lang == "en" else MODULE_DISABLED_MESSAGE
-        )
+        return message("error.disabled")
     if module:
         writes.spawn(state.usage_stats.record_module(module), "usage_stats")
 
@@ -206,27 +250,39 @@ async def handle_postback(event: PostbackEvent, state, user_id, writes):
     reply_token = event.reply_token
     messages = None
     switch = (event.postback.params or {}).get("status")
-    if postback_data in RICH_MENU_SWITCH_DATA or postback_data in {"menu-main-en", "menu-more-en"}:
+    if menu_switch(postback_data):
         if switch in {None, "SUCCESS"}:
             return
-        messages = (
-            "Menu switch failed. Please try again."
-            if postback_data.endswith("-en")
-            else "選單切換失敗，請再試一次。"
-        )
+        messages = message("error.menu_switch")
     elif postback_data.startswith(command_handler.command_prefix):
         messages = await run_command(postback_data, user_id, state, writes)
     else:
         try:
             command = decode(postback_data)
         except ValueError:
-            messages = (
-                "Invalid button. Please reopen the menu."
-                if reply_language(postback_data) == "en"
-                else "按鈕資料無效，請重新開啟選單。"
-            )
+            messages = [
+                TextMessage(
+                    text=message("error.invalid_button"),
+                    quick_reply=QuickReply(
+                        items=[
+                            QuickReplyItem(action=button_action("menu.open", message("nav.menu")))
+                        ]
+                    ),
+                )
+            ]
         else:
             messages = await run_command(command, user_id, state, writes)
+            if isinstance(messages, str):
+                actions = [
+                    QuickReplyItem(
+                        action=button_action(command.action, message("nav.retry"), **command.params)
+                    )
+                ]
+                if command.action != "menu.open":
+                    actions.append(
+                        QuickReplyItem(action=button_action("menu.open", message("nav.menu")))
+                    )
+                messages = [TextMessage(text=messages, quick_reply=QuickReply(items=actions))]
     if isinstance(messages, str):
         messages = [TextMessage(text=messages)]
 
@@ -265,7 +321,8 @@ async def _display_name(state, event: FollowEvent) -> str | None:
             "Could not read the profile for the welcome message: {}", type(error).__name__
         )
         return None
-    return getattr(profile, "display_name", None) or None
+    name = getattr(profile, "display_name", None)
+    return name if isinstance(name, str) and name else None
 
 
 async def handle_follow(event: FollowEvent, state, writes):

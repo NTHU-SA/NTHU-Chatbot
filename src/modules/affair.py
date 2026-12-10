@@ -5,6 +5,7 @@ from src.app.handlers.command_handler import command_handler
 
 @command_handler.add_command_with_menu(
     name="課務組各類課程查詢",
+    menu_key="affair.courses",
     title="課務組各類課程查詢",
     description="點擊這裡查詢各類課程。",
     actions=[
@@ -21,6 +22,7 @@ def courses_service_menu(event):
 
 @command_handler.add_command_with_menu(
     name="清華助學系統",
+    menu_key="affair.aid",
     title="清華助學系統",
     description="點擊這裡進入清華助學系統。",
     actions=[
@@ -37,6 +39,7 @@ def scholar_service_menu(event):
 
 @command_handler.add_command_with_menu(
     name="清華社團列表",
+    menu_key="affair.clubs",
     title="清華社團列表",
     description="點擊這裡查看清華社團列表。",
     actions=[
@@ -53,6 +56,7 @@ def cluds_service_menu(event):
 
 @command_handler.add_command_with_menu(
     name="南大校區服務",
+    menu_key="affair.nanda",
     title="南大校區服務選單",
     description="點擊這裡查詢南大校區教室資訊。",
     actions=[

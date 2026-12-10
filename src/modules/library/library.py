@@ -8,13 +8,15 @@ from linebot.v3.messaging import (
     CarouselColumn,
     FlexContainer,
     FlexMessage,
-    PostbackAction,
+    QuickReply,
+    QuickReplyItem,
     Sender,
     TextMessage,
     URIAction,
 )
 
 from src.app.handlers.command_handler import command_handler
+from src.app.handlers.postbacks import action_data, button_action
 from src.core.locale import ui
 from src.utils import nthuapi
 from templates.messages.flex_theme import bubble, carousel_message, text
@@ -33,25 +35,31 @@ LIBRARY_API_ENDPOINT = "/libraries"
 
 @command_handler.add_command_with_menu(
     name="空間狀況",
+    menu_key="library.spaces",
     title="圖書館空間狀況",
     description="點擊這裡查詢圖書館各空間的使用狀況。",
-    actions=[
-        PostbackAction(
-            label="空間狀況",
-            data="@圖書館/空間狀況",
-            displayText="空間狀況",
-        )
-    ],
+    actions=[button_action("library.spaces", "空間狀況")],
 )
 async def lib_space_flex_message(event):
     data = await nthuapi.get(LIBRARY_API_ENDPOINT + "/spaces", cache=False)
     if not data:
+        message = ui(
+            "目前沒有圖書館空間資料，請稍後再試",
+            "Space availability is unavailable. Please try again.",
+        )
         return [
             TextMessage(
-                text=ui(
-                    "目前沒有圖書館空間資料，請稍後再試",
-                    "Space availability is unavailable. Please try again.",
-                )
+                text=message,
+                quick_reply=QuickReply(
+                    items=[
+                        QuickReplyItem(
+                            action=button_action("library.spaces", ui("更新資訊", "Refresh"))
+                        ),
+                        QuickReplyItem(
+                            action=button_action("library.open", ui("回到首頁", "Library menu"))
+                        ),
+                    ]
+                ),
             )
         ]
     # 讀取並渲染 Jinja 模板
@@ -67,17 +75,10 @@ async def lib_space_flex_message(event):
 
 @command_handler.add_command_with_menu(
     name="圖書館消息",
+    menu_key="library.news",
     title="圖書館最新消息",
     description="點擊這裡查看圖書館發布的最新消息。",
-    actions=[
-        PostbackAction(
-            label="圖書館消息",
-            data="@圖書館/rss type=news page=1",  # 預設顯示第一頁
-            displayText="圖書館消息",
-            inputOption=None,
-            fillInText=None,
-        )
-    ],
+    actions=[button_action("library.news", "圖書館消息", type="news", page="1")],
 )
 def rss_news_menu(event):  # 這個函數只是為了創建菜單，實際消息由 rss 函數處理
     return None
@@ -106,7 +107,19 @@ async def lib_news_message(rss, page_num):
                 text=ui(
                     "這一頁沒有圖書館消息，請回到選單重新查詢",
                     "No news on this page. Reopen the library menu.",
-                )
+                ),
+                quick_reply=QuickReply(
+                    items=[
+                        QuickReplyItem(
+                            action=button_action(
+                                "library.news", ui("回到第一頁", "First page"), type=rss, page=1
+                            )
+                        ),
+                        QuickReplyItem(
+                            action=button_action("library.open", ui("回到首頁", "Library menu"))
+                        ),
+                    ]
+                ),
             )
         ]
 
@@ -117,22 +130,20 @@ async def lib_news_message(rss, page_num):
             columns=result,
         )
     )
-    if len(result) != 10:
+    if len(data or []) <= page_num * 10 or page_num >= 9999:
         title = ui("要回到第一頁嗎？", "Return to the first page?")
         description = ui(
             f"你目前在第 {page_num} 頁，但沒有更多頁數了，要回到第一頁嗎？",
             f"Page {page_num} is the last page.",
         )
-        page_action = PostbackAction(
-            label=ui("回到第一頁", "First page"), data=f"@圖書館/rss type={rss} page=1"
-        )
+        page_action = action_data("library.news", ui("回到第一頁", "First page"), type=rss, page=1)
     else:
         title = ui("要查看下一頁嗎？", "Read the next page?")
         description = ui(
             f"你目前在第 {page_num} 頁，要查看下一頁嗎？", f"You are on page {page_num}."
         )
-        page_action = PostbackAction(
-            label=ui("查看下一頁", "Next page"), data=f"@圖書館/rss type={rss} page={page_num + 1}"
+        page_action = action_data(
+            "library.news", ui("查看下一頁", "Next page"), type=rss, page=page_num + 1
         )
     template_list.append(
         FlexMessage(
@@ -142,10 +153,8 @@ async def lib_news_message(rss, page_num):
                     title,
                     [text(description)],
                     [
-                        page_action.to_dict(),
-                        PostbackAction(
-                            label=ui("回到首頁", "Library menu"), data="@圖書館"
-                        ).to_dict(),
+                        page_action,
+                        action_data("library.open", ui("回到首頁", "Library menu")),
                     ],
                 )
             ),
@@ -177,7 +186,8 @@ def libxmltemplate(data, page_num=1):
     for item in data:
         image_url = (item.get("image") or {}).get("url")
         thumbnail_image_url = urllib.parse.quote(image_url, safe=":/?&=%") if image_url else None
-        title = item.get("title") or "圖書館消息"
+        title = ui(item.get("title"), item.get("title_en") or item.get("title"))
+        title = title or ui("圖書館消息", "Library news")
         if len(title) > 40:
             title = title[:37] + "..."
         published_date = convert_datetime_string(item.get("pubDate"))

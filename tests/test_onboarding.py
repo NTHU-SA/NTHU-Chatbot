@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 from linebot.v3.messaging import TextMessage
 
 from src.app.handlers.command_handler import command_handler
+from src.app.handlers.postbacks import encode
 from src.modules import onboarding
 from src.modules.bus import bus
 from templates.messages import onboarding_message as quest
@@ -27,7 +28,7 @@ def test_welcome_is_a_greeting_and_a_task_card_with_the_first_button():
     lines = [row.text for row in card.contents.body.contents]
     assert sum(line.startswith("⬜") for line in lines) == 3
     (button,) = card.contents.footer.contents
-    assert button.action.data == "@新手/任務 n=bus"
+    assert button.action.data == encode("onboarding.task", "zh", n="bus")
     assert button.action.display_text == "開始任務 1"
 
 
@@ -46,7 +47,9 @@ def test_progress_is_carried_in_the_next_button_not_stored():
     ]
     assert lines[3] == "最後一個了！"
     (button,) = card["footer"]["contents"]
-    assert button["action"]["data"] == "@新手/任務 n=dining done=bus,library"
+    assert button["action"]["data"] == encode(
+        "onboarding.task", "zh", n="dining", done="bus,library"
+    )
 
 
 def test_progress_card_is_the_small_notice_size():
@@ -65,16 +68,16 @@ def test_garbled_done_values_are_ignored():
 
 async def test_task_button_runs_the_feature_then_appends_progress():
     """點「開始任務 1」= 真的查一次公車，後面接進度卡。"""
-    feature = [TextMessage(text="公車選單")]
+    feature = bus.select_route(SimpleNamespace(params={}))
     with patch.object(
         command_handler, "process_message", new=AsyncMock(return_value=feature)
     ) as run:
         messages = await onboarding.start_task(pressed("@新手/任務 n=bus"))
     run.assert_awaited_once_with("@公車/動態公車查詢", "user-1")
-    assert messages[0] is feature[0]
+    assert messages[0].contents == feature[0].contents
     assert messages[-1].alt_text == "新手任務進度"
     button = messages[-1].contents.footer.contents[0]
-    assert button.action.data == "@新手/任務 n=library done=bus"
+    assert button.action.data == encode("onboarding.task", "zh", n="library", done="bus")
 
 
 async def test_the_features_quick_reply_moves_to_the_last_message():
@@ -87,7 +90,9 @@ async def test_the_features_quick_reply_moves_to_the_last_message():
     assert [m.quick_reply is None for m in messages] == [True] * (len(messages) - 1) + [False]
     assert messages[-1].alt_text == "新手任務進度"
     datas = [item.action.data for item in messages[-1].quick_reply.items]
-    assert datas == ["@公車/選擇站點 direction=up", "@公車/選擇站點 direction=down"]
+    assert datas == [
+        encode("shuttle.stops", "zh", direction=direction) for direction in ("up", "down")
+    ]
 
 
 def test_each_task_opens_what_its_checklist_line_promises():
@@ -110,11 +115,11 @@ async def test_the_progress_card_survives_a_long_feature_reply():
 
 
 async def test_last_task_awards_the_title():
-    menu = [TextMessage(text="今日菜單")]
+    menu = await command_handler.process_message("@學生餐廳", "user-1")
     with patch.object(command_handler, "process_message", new=AsyncMock(return_value=menu)):
         messages = await onboarding.start_task(pressed("@新手/任務 n=dining done=bus,library"))
-    assert messages[0].text == "今日菜單"
-    assert quest.TITLE in messages[-1].text
+    assert messages[0] is menu[0]
+    assert "清華通" in messages[-1].text
 
 
 async def test_a_feature_that_did_not_run_is_not_ticked_and_can_be_retried():
@@ -125,7 +130,9 @@ async def test_a_feature_that_did_not_run_is_not_ticked_and_can_be_retried():
     assert notice.text == failure
     lines = [row.text for row in card.contents.body.contents]
     assert lines[1].startswith("⬜ 任務 2")
-    assert card.contents.footer.contents[0].action.data == "@新手/任務 n=library done=bus"
+    assert card.contents.footer.contents[0].action.data == encode(
+        "onboarding.task", "zh", n="library", done="bus"
+    )
 
 
 async def test_the_callers_runner_is_used_for_the_feature():
@@ -157,7 +164,7 @@ async def test_unknown_task_points_back_to_the_start():
 async def test_restart_command_resends_the_welcome():
     greeting, card = await command_handler.process_message("@新手", "user-1")
     assert "初次見面" in greeting.text
-    assert card.contents.footer.contents[0].action.data == "@新手/任務 n=bus"
+    assert card.contents.footer.contents[0].action.data == encode("onboarding.task", "zh", n="bus")
 
 
 def test_onboarding_is_hidden_from_help():

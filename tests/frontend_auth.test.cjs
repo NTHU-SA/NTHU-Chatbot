@@ -5,7 +5,10 @@ const test = require("node:test");
 const { runInNewContext } = require("node:vm");
 
 // auth.js with the Auth0 SDK import swapped for a fake one.
-const source = readFileSync(join(__dirname, "..", "frontend", "js", "auth.js"), "utf8")
+const frontend = join(__dirname, "..", "frontend", "js");
+const localeSource = readFileSync(join(frontend, "locale.js"), "utf8").replaceAll("export ", "");
+const source = readFileSync(join(frontend, "auth.js"), "utf8")
+  .replace(/^import .* from "\.\/locale\.js";$/m, "")
   .replaceAll("export ", "")
   .replace("await import(AUTH0_SDK)", "await importSdk()");
 
@@ -25,13 +28,13 @@ function storage() {
 
 // silent: what getTokenSilently does ("ok" or an Auth0 error code).
 // callback: what handleRedirectCallback does ("ok" or an Auth0 error code).
-function setup({ url = "https://chat.example/", silent = "ok", callback = "ok", inClient = false } = {}) {
+function setup({ url = "https://chat.example/", silent = "ok", callback = "ok", inClient = false, returnTo = "/?s=abc", saved, languages = [] } = {}) {
   const calls = { logins: [], liffInit: 0 };
   const location = new URL(url);
   class Auth0Client {
     async handleRedirectCallback() {
       if (callback !== "ok") throw Object.assign(new Error("Invalid state"), { error: callback });
-      return { appState: { returnTo: "/?s=abc" } };
+      return { appState: { returnTo } };
     }
     async getTokenSilently() {
       if (silent !== "ok") throw Object.assign(new Error(silent), { error: silent });
@@ -49,10 +52,13 @@ function setup({ url = "https://chat.example/", silent = "ok", callback = "ok", 
     history: { replaceState: (_state, _title, path) => { location.href = new URL(path, location.origin).href; } },
     sessionStorage: storage(),
     localStorage: storage(),
+    navigator: { languages },
+    document: { documentElement: {}, querySelectorAll: () => [], getElementById: () => null },
     liff: { isInClient: () => inClient, init: async () => { calls.liffInit += 1; } },
     importSdk: async () => ({ Auth0Client }),
   };
-  runInNewContext(source, context);
+  if (saved) context.localStorage.setItem("nthu-chatbot-language", saved);
+  runInNewContext(localeSource + "\n" + source, context);
   return { context, calls, location };
 }
 
@@ -115,4 +121,50 @@ test("a liff.line.me link restores its path and query", async () => {
   });
   assert.equal(await context.signIn(CONFIG), true);
   assert.equal(location.pathname + location.search, "/?q=bus");
+});
+
+
+test("LIFF language, question and existing chat key survive an Auth0 round trip", async () => {
+  const original = "/?lang=en&s=event-123&q=" + encodeURIComponent("Food at 南大 & cafés?");
+  const first = setup({
+    url: "https://chat.example/?liff.state=" + encodeURIComponent(original),
+    silent: "login_required", inClient: true, saved: "zh", languages: ["zh-TW"],
+  });
+  assert.equal(await first.context.signIn(CONFIG), false);
+  assert.equal(first.calls.logins[0].authorizationParams.ui_locales, "en");
+  const state = first.calls.logins[0].appState.returnTo;
+  const last = setup({ url: "https://chat.example/?code=c&state=s", returnTo: state, saved: "zh" });
+  assert.equal(await last.context.signIn(CONFIG), true);
+  assert.equal(last.location.searchParams.get("lang"), "en");
+  assert.equal(last.location.searchParams.get("s"), "event-123");
+  assert.equal(last.location.searchParams.get("q"), "Food at 南大 & cafés?");
+  assert.equal(last.context.document.documentElement.lang, "en");
+  assert.equal(last.context.document.title, "NTHU Campus Assistant");
+  assert.equal(last.context.localStorage.getItem("nthu-chatbot-language"), "zh");
+});
+
+test("language uses explicit URL, device selection, supported browser language and fallback", () => {
+  const { context } = setup({ url: "https://chat.example/?lang=zh&liff.state=%2F%3Flang%3Den" });
+  assert.equal(context.getLocale(), "zh");
+  const noLanguage = new URL("https://chat.example/");
+  assert.equal(context.getLocale(noLanguage, { getItem: () => "en" }, ["zh-Hant"]), "en");
+  assert.equal(context.getLocale(noLanguage, { getItem: () => "invalid" }, ["ja", "en-US"]), "en");
+  assert.equal(context.getLocale(noLanguage, { getItem() { throw new Error(); } }, ["ko"]), "zh");
+});
+
+test("LIFF preserves direct entry parameters when restoring a wrapped URL", () => {
+  const { context } = setup();
+  const path = context.entryPath(new URL("https://chat.example/?lang=en&q=bus&s=session&liff.state=%2F%3Fx%3D1"));
+  assert.deepEqual(Object.fromEntries(new URL(path, "https://chat.example").searchParams),
+    { x: "1", lang: "en", q: "bus", s: "session" });
+});
+
+test("cross-origin LIFF and Auth0 paths cannot redirect the chat", async () => {
+  const { context, location } = setup({
+    url: "https://chat.example/?code=c&state=s", returnTo: "https://elsewhere.example/?lang=en",
+  });
+  await context.signIn(CONFIG);
+  assert.equal(location.href, "https://chat.example/");
+  assert.equal(context.entryPath(new URL("https://chat.example/?liff.state=%2F%2Felsewhere.example%2F")), "/");
+  assert.equal(context.samePath("https://chat.example//elsewhere.example/"), "/");
 });
