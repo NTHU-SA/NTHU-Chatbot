@@ -228,6 +228,22 @@ def bus_view(row: dict, lang: str, kind: str, now: datetime) -> dict:
     }
 
 
+def route_rows(views: list[dict]) -> list[tuple[str, str, str]]:
+    """同一條路線只在它的第一列寫號碼，後面幾列留白。
+
+    截斷之後才留白，所以看得到的第一列一定帶著號碼。留白用半形空白而不是
+    空字串 —— LINE 會以 `must be non-empty text` 退掉空的 text。
+    """
+    rows = []
+    previous = None
+    for item in views:
+        rows.append(
+            (" " if item["title"] == previous else item["title"], item["heading"], item["primary"])
+        )
+        previous = item["title"]
+    return rows
+
+
 def bus_row(row: dict, lang: str, kind: str, now: datetime) -> tuple[str, str, float]:
     view = bus_view(row, lang, kind, now)
     return f"{view['title']} · {view['heading']}", view["primary"], view["sort_key"]
@@ -318,6 +334,12 @@ async def city_view(event):
         (best_view(rows) for rows in grouped.values()),
         key=lambda v: (v["sort_key"], v["title"]),
     )
+    # 同一號公車的兩個方向收在一起，否則它們會被其他路線隔開，得在整張表裡
+    # 找同一個號碼。路線之間仍然照最快到的那班排，所以「接下來有什麼」沒有變。
+    first_seen = {}
+    for item in views:
+        first_seen.setdefault(item["title"], len(first_seen))
+    views.sort(key=lambda v: (first_seen[v["title"]], v["sort_key"]))
     if event.params.get("choose") == "1":
         numbers = sorted({(r.get("RouteName") or {}).get("Zh_tw", "") for r in data} - {""})
         # Keep well-known routes selectable even when the live feed is empty.
@@ -361,7 +383,7 @@ async def city_view(event):
     logger.info("Transport query=city outcome={}", "ok" if views else "empty")
     return comparison(
         title,
-        [(v["title"], v["heading"], v["primary"]) for v in views[:8]],
+        route_rows(views[:8]),
         widths=(2, 4, 3),
         note=note,
         actions=controls,

@@ -538,3 +538,52 @@ async def test_the_official_site_is_not_the_main_action():
     assert labels == ["官方動態", "返回"]
     assert "hccg.gov.tw" in content
     assert all(style == "link" for style in _footer_styles(stops))
+
+
+async def test_both_directions_of_a_route_sit_together(monkeypatch):
+    """依時間排時，182 的兩個方向會被別的路線隔開，得在整張表裡找同一個號碼。"""
+    now = datetime.now(UTC).isoformat()
+
+    def arrival(route, direction, destination, seconds):
+        return {
+            "RouteName": {"Zh_tw": route},
+            "SubRouteUID": f"{route}-{direction}",
+            "Direction": direction,
+            "DestinationStopName": {"Zh_tw": destination},
+            "StopStatus": 0,
+            "EstimateTime": seconds,
+            "SrcUpdateTime": now,
+            "UpdateTime": now,
+        }
+
+    monkeypatch.setattr(
+        transport.tdx,
+        "bus_arrivals",
+        AsyncMock(
+            return_value=[
+                arrival("182", 0, "北大橋", 60),
+                arrival("2", 0, "火車站", 300),
+                arrival("182", 1, "高鐵新竹站", 900),
+            ]
+        ),
+    )
+    card, _ = await command("@公車/交通市公車 stop=nthu")
+    rows = [
+        [cell["text"] for cell in row["contents"]]
+        for row in card["contents"]["body"]["contents"]
+        if row["type"] == "box"
+    ]
+    assert [row[0] for row in rows] == ["182", " ", "2"]
+    assert [row[1] for row in rows] == ["往北大橋", "往高鐵新竹站", "往火車站"]
+    # 路線之間仍然照最快到的那班排：182 最快 1 分鐘，所以排在 2 前面。
+    assert rows[0][2] != rows[2][2]
+
+
+def test_a_repeated_route_number_is_blanked_only_after_truncation():
+    """看得到的第一列一定帶著號碼；空字串會被 LINE 以 must be non-empty text 退掉。"""
+    views = [
+        {"title": "182", "heading": "往北大橋", "primary": "約 1 分"},
+        {"title": "182", "heading": "往高鐵新竹站", "primary": "末班已過"},
+    ]
+    assert transport.route_rows(views)[1][0] == " "
+    assert transport.route_rows(views[1:])[0][0] == "182"
