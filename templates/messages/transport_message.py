@@ -48,7 +48,10 @@ def transport_card(
     return [
         FlexMessage(
             alt_text=title,
-            contents=FlexContainer.from_dict(bubble(title, contents, actions)),
+            contents=FlexContainer.from_dict(
+                # footer 只放「返回」和官方網站，兩者都不是這張卡的主要動作。
+                bubble(title, contents, actions, emphasize_first_action=False)
+            ),
         )
     ]
 

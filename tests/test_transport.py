@@ -492,3 +492,24 @@ async def test_every_card_wears_the_same_header_colour(monkeypatch):
                 if cmd in tables
                 else FLEX_THEME["colors"]["background"]
             ), cmd
+
+
+def _footer_styles(message: dict) -> list[str]:
+    return [item["style"] for item in message["contents"]["footer"]["contents"]]
+
+
+async def test_back_looks_the_same_on_every_transport_card():
+    """返回 之前在只有它一顆的卡上是實心，旁邊多一顆就變淺色。"""
+    timetable, _ = await command("@公車/交通班表")
+    stops, _ = await command("@公車/交通市公車")
+    assert _footer_styles(timetable) == ["link"]
+    assert _footer_styles(stops) == ["link", "link"]
+
+
+async def test_the_official_site_is_not_the_main_action():
+    """實心按鈕會把人推出 LINE —— 這張卡的主要動作是選一個站。"""
+    stops, content = await command("@公車/交通市公車")
+    labels = [item["action"]["label"] for item in stops["contents"]["footer"]["contents"]]
+    assert labels == ["官方動態", "返回"]
+    assert "hccg.gov.tw" in content
+    assert all(style == "link" for style in _footer_styles(stops))
