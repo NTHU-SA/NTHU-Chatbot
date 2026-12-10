@@ -398,6 +398,8 @@ async def test_shuttle_entry_starts_with_directions_and_carries_ancillary_links(
         "Transport menu",
     ]
     assert actions[-1]["data"] == "v=1&a=transport.open&lang=en"
+
+
 async def test_an_outage_is_stated_once_not_once_per_station(monkeypatch):
     """來源掛掉時，三個站各寫一次「無即時資訊」等於同一句話講四遍。"""
     monkeypatch.setattr(transport.tdx, "bikes", AsyncMock(side_effect=TransportUnavailable))
