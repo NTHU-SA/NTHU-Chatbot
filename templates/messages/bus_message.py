@@ -642,17 +642,13 @@ def bus_menu_bubble(*, expanded: bool = False, lang: str = "zh") -> dict:
     return bubble(title, [button(action, primary=i == 0) for i, action in enumerate(actions)])
 
 
-def direction_prompt(lang: str = "zh") -> str:
-    labels = {
-        "red": tr(lang, "紅線", "Red line"),
-        "green": tr(lang, "綠線", "Green line"),
-        "blue": tr(lang, "藍線 · 南大專車", "Blue line · Nanda shuttle"),
-    }
-    return tr(
-        lang,
-        "搭校巴，先選方向\n上山含往南大校區，下山含往校本部\n",
-        "Choose a campus shuttle direction\nUphill includes Nanda; downhill returns to main campus\n",
-    ) + " · ".join(labels[key] for key in ROUTE_ORDER)
+def direction_title(lang: str = "zh") -> str:
+    """卡片標題，同時當 altText。
+
+    altText 只佔通知列與聊天列表的一行，整張卡的內容塞進去會被截斷；其他卡
+    也都只放標題。
+    """
+    return tr(lang, "搭校巴，先選方向", "Choose your shuttle direction")
 
 
 # 校方班表只分平日／假日，沒有行事曆：國定假日會照平日班表顯示
@@ -668,7 +664,7 @@ def direction_bubble(lang: str = "zh") -> dict:
     每次查到站都會先經過這張卡，所以國定假日的提醒放在這裡。
     """
     return bubble(
-        tr(lang, "搭校巴，先選方向", "Choose your shuttle direction"),
+        direction_title(lang),
         [
             text(
                 tr(
