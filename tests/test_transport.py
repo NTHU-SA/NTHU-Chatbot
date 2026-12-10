@@ -185,12 +185,13 @@ async def test_bike_station_join_zero_counts_and_missing_data(monkeypatch):
         if row["type"] == "box"
     ]
     assert rows[0] == ["Station", "Bikes", "Docks"]
-    assert rows[1] == ["NTHU North Gate", "0", "5"]
+    assert rows[1] == ["North Gate", "0", "5"]
     assert rows[2][1:] == ["—", "—"]
     assert "Station out of service" in result
     assert "No live availability" in result
     assert "Station map" in result
-    assert "NTHU Delta Building" in result
+    assert "Delta Building" in result
+    assert "NTHU stations" in result  # 校名在標題，不在每一列
 
 
 async def test_campus_timetable_uses_nthu_api_and_translates_line(monkeypatch):
@@ -352,7 +353,7 @@ async def test_stale_bike_history_keeps_single_station(monkeypatch):
         ),
     )
     _, content = await command("@公車/交通YouBike stop=delta lang=en")
-    assert "Stale data" in content and "NTHU North Gate" not in content
+    assert "Stale data" in content and "North Gate" not in content
 
 
 async def test_city_compares_next_arrivals_and_links_to_remaining_routes(monkeypatch):
@@ -397,6 +398,30 @@ async def test_shuttle_entry_starts_with_directions_and_carries_ancillary_links(
         "Transport menu",
     ]
     assert actions[-1]["data"] == "v=1&a=transport.open&lang=en"
+
+
+async def test_an_outage_is_stated_once_not_once_per_station(monkeypatch):
+    """來源掛掉時，三個站各寫一次「無即時資訊」等於同一句話講四遍。"""
+    monkeypatch.setattr(transport.tdx, "bikes", AsyncMock(side_effect=TransportUnavailable))
+    _, content = await command("@公車/交通YouBike")
+    assert content.count("暫時無法取得資料") == 1
+    assert "無即時資訊" not in content
+
+    monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(side_effect=TransportUnavailable))
+    _, coach = await command("@公車/交通客運")
+    assert coach.count("暫時無法取得資料") == 1
+    assert "無即時資訊" not in coach
+
+
+async def test_the_two_number_columns_sit_together_on_the_right(monkeypatch):
+    """靠左的可借欄會被撐到卡片中央，和可還隔很遠。"""
+    monkeypatch.setattr(transport.tdx, "bikes", AsyncMock(return_value=([], [])))
+    card, _ = await command("@公車/交通YouBike")
+    header = next(row for row in card["contents"]["body"]["contents"] if row["type"] == "box")[
+        "contents"
+    ]
+    assert [cell["align"] for cell in header] == ["start", "end", "end"]
+    assert [cell["flex"] for cell in header] == [6, 2, 2]
 
 
 def _styles(message: dict) -> list[str]:
