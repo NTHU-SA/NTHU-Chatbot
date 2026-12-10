@@ -24,6 +24,7 @@ from templates.messages.bus_message import message_language, tr
 from templates.messages.transport_message import (
     availability_message,
     comparison,
+    comparison_carousel,
     transport_card,
     website,
 )
@@ -44,15 +45,27 @@ CITY_STOPS = {
     "nthu": (("清華大學",), "NTHU"),
     "station": (("新竹轉運站",), "Hsinchu Bus Station"),
 }
-COACH_STOPS = {
-    "nthu": (("清華大學",), "NTHU"),
-    "mackay": (("馬偕醫院",), "MacKay Hospital"),
-    "station": (("新竹轉運站",), "Hsinchu Bus Station"),
+# 每個方向只列**可以上車**的站，終點不列 —— 沒有人在終點站等車。
+# 往臺北：從新竹轉運站發車，沿途經馬偕、清華，終點臺北轉運站不列。
+# 往新竹：從臺北轉運站發車，沿途經清華、馬偕，終點新竹轉運站不列。
+COACH_BOARDING = {
+    "1": (
+        (("新竹轉運站",), "Hsinchu Bus Station"),
+        (("馬偕醫院",), "MacKay Hospital"),
+        (("清華大學",), "NTHU"),
+    ),
+    "0": (
+        (("臺北轉運站",), "Taipei Bus Station"),
+        (("清華大學",), "NTHU"),
+        (("馬偕醫院",), "MacKay Hospital"),
+    ),
 }
+# (TDX 站名, 中文顯示, 英文顯示)。三站都在清華大學，校名移到卡片標題，
+# 每一列只留分得出彼此的那幾個字。
 BIKE_STOPS = {
-    "north": ("清華大學(北校門)", "NTHU North Gate"),
-    "delta": ("清華大學(台達館)", "NTHU Delta Building"),
-    "nanda": ("清華大學(南大校區)", "NTHU Nanda Campus"),
+    "north": ("清華大學(北校門)", "北校門", "North Gate"),
+    "delta": ("清華大學(台達館)", "台達館", "Delta Building"),
+    "nanda": ("清華大學(南大校區)", "南大校區", "Nanda Campus"),
 }
 STATUS = {
     1: ("尚未發車", "Not departed"),
@@ -140,6 +153,8 @@ async def campus_view(event):
 @command_handler.add_command("交通班表")
 def campus_day_menu(event):
     lang = language(event)
+    if not transport_enabled():
+        return disabled(lang)
     raw = event.params
     stop_name = CAMPUS_STOPS.get(raw.get("stop"), (raw.get("stop_name"),))[0]
     filters = shuttle_filters(raw)
@@ -175,6 +190,7 @@ def campus_day_menu(event):
                 day=service_day,
             )
         ],
+        recommend_first=True,
     )
 
 
@@ -222,6 +238,22 @@ def bus_view(row: dict, lang: str, kind: str, now: datetime) -> dict:
         "has_status": stamp is not None and status in STATUS,
         "sort_key": sort_key,
     }
+
+
+def route_rows(views: list[dict]) -> list[tuple[str, str, str]]:
+    """同一條路線只在它的第一列寫號碼，後面幾列留白。
+
+    截斷之後才留白，所以看得到的第一列一定帶著號碼。留白用半形空白而不是
+    空字串 —— LINE 會以 `must be non-empty text` 退掉空的 text。
+    """
+    rows = []
+    previous = None
+    for item in views:
+        rows.append(
+            (" " if item["title"] == previous else item["title"], item["heading"], item["primary"])
+        )
+        previous = item["title"]
+    return rows
 
 
 def bus_row(row: dict, lang: str, kind: str, now: datetime) -> tuple[str, str, float]:
@@ -334,7 +366,10 @@ async def city_view(event):
                 )
             )
         return transport_card(
-            title, choices=choices, actions=[back(lang, view, stop=stop, direction=direction)]
+            title,
+            choices=choices,
+            actions=[back(lang, view, stop=stop, direction=direction)],
+            recommend_first=True,
         )
     grouped = {}
     now = datetime.now(TZ)
@@ -345,6 +380,12 @@ async def city_view(event):
         (best_view(rows) for rows in grouped.values()),
         key=lambda v: (v["sort_key"], v["title"]),
     )
+    # 同一號公車的兩個方向收在一起，否則它們會被其他路線隔開，得在整張表裡
+    # 找同一個號碼。路線之間仍然照最快到的那班排，所以「接下來有什麼」沒有變。
+    first_seen = {}
+    for item in views:
+        first_seen.setdefault(item["title"], len(first_seen))
+    views.sort(key=lambda v: (first_seen[v["title"]], v["sort_key"]))
     note = (
         updated((v["stamp"] for v in views[:8]), lang)
         if views
@@ -355,7 +396,7 @@ async def city_view(event):
     logger.info("Transport query=city outcome={}", "ok" if views else "empty")
     return comparison(
         title,
-        [(v["title"], v["heading"], v["primary"]) for v in views[:8]],
+        route_rows(views[:8]),
         widths=(2, 4, 3),
         note=note,
         actions=controls,
@@ -364,25 +405,21 @@ async def city_view(event):
 
 @command_handler.add_command("交通客運")
 async def coach_view(event):
+    """兩個方向各一張卡，左右滑動切換。
+
+    一次請求就拿到兩個方向的資料，所以不必為了換方向再打一次 TDX。
+    `direction` 保留下來決定哪一張在前面，舊的連結因此還是會先看到它要的那一邊。
+    """
     lang = language(event)
     if not transport_enabled():
         return disabled(lang)
-    direction = "0" if event.params.get("direction") in {"0", "hsinchu"} else "1"
-    other = "1" if direction == "0" else "0"
+    leading = "0" if event.params.get("direction") in {"0", "hsinchu"} else "1"
     headings = {
         "1": tr(lang, "往臺北轉運站", "To Taipei Bus Station"),
         "0": tr(lang, "往新竹轉運站", "To Hsinchu Bus Station"),
     }
     actions = [
-        refresh(lang, "客運", direction=direction),
-        action(
-            lang,
-            tr(
-                lang, headings[other], "To Taipei Bus Stn" if other == "1" else "To Hsinchu Bus Stn"
-            ),
-            "客運",
-            direction=other,
-        ),
+        refresh(lang, "客運", direction=leading),
         website(
             tr(lang, "官方班表", "Official timetable"),
             tr(lang, COACH_SITE, "https://www.howtai.com.tw/en/station"),
@@ -393,38 +430,50 @@ async def coach_view(event):
         ),
         back(lang),
     ]
-    stops = list(COACH_STOPS.values())
-    if direction == "1":
-        stops.reverse()
-    names = tuple(names[0] for names, _ in stops)
+    order = [leading, "1" if leading == "0" else "0"]
+    wanted = {names[0] for d in order for names, _ in COACH_BOARDING[d]}
     grouped = {}
     failure = ""
     try:
-        for row in await tdx.bus_arrivals("coach", "", names):
-            if row.get("Direction") == int(direction):
-                grouped.setdefault((row.get("StopName") or {}).get("Zh_tw"), []).append(row)
+        for row in await tdx.bus_arrivals("coach", "", tuple(sorted(wanted))):
+            key = (row.get("Direction"), (row.get("StopName") or {}).get("Zh_tw"))
+            grouped.setdefault(key, []).append(row)
     except TransportUnavailable:
         failure = unavailable(lang)
     now = datetime.now(TZ)
-    views = [
-        best_view(bus_view(row, lang, "coach", now) for row in grouped.get(name, []))
-        for name in names
-    ]
-    rows = [
-        (tr(lang, n[0], en), v["primary"] if v else tr(lang, "無即時資訊", "No live estimate"))
-        for (n, en), v in zip(stops, views, strict=True)
-    ]
+    sections = []
+    live = False
+    for section_index, direction in enumerate(order):
+        stops = COACH_BOARDING[direction]
+        views = [
+            best_view(
+                bus_view(row, lang, "coach", now)
+                for row in grouped.get((int(direction), names[0]), [])
+            )
+            for names, _ in stops
+        ]
+        live = live or any(views)
+        # 整個來源掛掉時用破折號；底下的 note 會說明原因，不必每一站重複。
+        blank = "—" if failure else tr(lang, "無即時資訊", "No live estimate")
+        sections.append(
+            {
+                "title": tr(lang, "豪泰 2011 主線", "Howtai 2011 Main Line"),
+                "heading": headings[direction],
+                "rows": [
+                    (tr(lang, n[0], en), v["primary"] if v else blank)
+                    for (n, en), v in zip(stops, views, strict=True)
+                ],
+                "note": (
+                    (failure if section_index == 0 else "")
+                    or updated((v["stamp"] for v in views if v), lang)
+                ),
+            }
+        )
     logger.info(
         "Transport query=coach outcome={}",
-        "unavailable" if failure else "ok" if any(views) else "empty",
+        "unavailable" if failure else "ok" if live else "empty",
     )
-    return comparison(
-        tr(lang, "豪泰 2011 主線", "Howtai 2011 Main Line"),
-        rows,
-        heading=headings[direction],
-        note=failure or updated((v["stamp"] for v in views if v), lang),
-        actions=actions,
-    )
+    return comparison_carousel(sections, actions=actions)
 
 
 @command_handler.add_command("交通YouBike")
@@ -464,12 +513,13 @@ async def bike_results(lang: str, stop: str):
     items = []
     stamps = []
     live = False
-    for zh, en in selected:
-        row = counts.get(ids.get(zh), {})
+    for tdx_name, zh, en in selected:
+        row = counts.get(ids.get(tdx_name), {})
         item = {
             "name": tr(lang, zh, en),
             "status": "unavailable",
-            "message": tr(lang, "無即時資訊", "No live availability"),
+            # 整個來源掛掉時底下的 note 已經說過一次，不必每一列再重複。
+            "message": "" if error else tr(lang, "無即時資訊", "No live availability"),
         }
         stamp = source_time(row, now)
         if row and not stamp and (row.get("UpdateTime") or row.get("SrcUpdateTime")):
@@ -492,7 +542,7 @@ async def bike_results(lang: str, stop: str):
     logger.info("Transport query=bike outcome={}", "ok" if live else "empty")
     return availability_message(
         items,
-        title="YouBike",
+        title=tr(lang, "YouBike · 清華大學站點", "YouBike · NTHU stations"),
         note=error or updated(stamps, lang),
         actions=actions,
         lang=lang,

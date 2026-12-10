@@ -408,14 +408,19 @@ def test_unlinked_bilingual_transport_through_signed_webhook(post, webhook_app, 
 
     menu = tap("v=1&a=transport.open&lang=en")
     coach = tap(menu["contents"]["body"]["contents"][2]["action"]["data"])
-    assert "To Taipei Bus Station" in coach["altText"]
-    reverse = tap(quick(coach, 1))
-    assert "To Hsinchu Bus Station" in reverse["altText"]
-    refreshed = tap(quick(reverse, 0))
-    assert refreshed == reverse
+    # 兩個方向在同一則訊息的兩張卡上，滑動切換，不再需要「切換方向」按鈕。
+    headings = [card["body"]["contents"][0]["text"] for card in coach["contents"]["contents"]]
+    assert headings == ["To Taipei Bus Station", "To Hsinchu Bus Station"]
+    refreshed = tap(quick(coach, 0))
+    assert refreshed == coach
     assert tap(quick(refreshed, -1)) == menu
     assert tap("@公車/語言 lang=zh")["altText"] == "校園交通"
-    assert tap("@公車/交通客運 stop=mackay direction=0 lang=en") == reverse
+    # direction 只決定哪一張在前面，舊連結仍然先看到它要的那一邊。
+    reverse = tap("@公車/交通客運 stop=mackay direction=0 lang=en")
+    assert [card["body"]["contents"][0]["text"] for card in reverse["contents"]["contents"]] == [
+        "To Hsinchu Bus Station",
+        "To Taipei Bus Station",
+    ]
     assert tap("v=2&a=transport.open&lang=en")["text"].startswith("Invalid button")
     assert tap("v=1&a=transport.fake&lang=zh")["text"].startswith("按鈕資料無效")
     assert tap("v=1&a=transport.coach&lang=en&direction=all")["text"].startswith("Invalid button")

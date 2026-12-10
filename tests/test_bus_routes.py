@@ -18,7 +18,7 @@ from templates.messages.bus_message import (
     bus_reply,
     countdown_text,
     direction_bubble,
-    direction_prompt,
+    direction_title,
     no_bus_bubble,
     runs_today,
     service_state,
@@ -405,9 +405,7 @@ def test_unified_menu_and_direction_flow_are_bilingual():
     assert all("lang=en" in button["action"]["data"] for button in buttons)
     assert "footer" not in bubble
 
-    prompt = direction_prompt("en")
-    assert "Choose a campus shuttle direction" in prompt
-    assert "Red line" in prompt and "Blue line · Nanda shuttle" in prompt
+    assert direction_title("en") == direction_bubble("en")["header"]["contents"][0]["text"]
 
 
 def test_arrival_cards_translate_fixed_ui_copy_but_keep_source_notes():
@@ -424,10 +422,13 @@ def test_arrival_cards_translate_fixed_ui_copy_but_keep_source_notes():
     assert "週五停駛" in rows
 
 
-def test_direction_prompt_names_all_three_lines_in_plain_text():
-    prompt = direction_prompt()
-    for key in ("red", "green", "blue"):
-        assert FLEX_THEME["routes"][key]["label"] in prompt
+def test_the_notification_line_shows_the_title_not_the_whole_card():
+    """altText 只有一行。整張卡塞進去會被截斷，其他卡也都只放標題。"""
+    for lang in ("zh", "en"):
+        alt = direction_title(lang)
+        assert "\n" not in alt
+        assert len(alt) <= 30
+        assert alt == direction_bubble(lang)["header"]["contents"][0]["text"]
 
 
 def test_each_line_gets_its_own_colour_block_not_one_crowded_row():
