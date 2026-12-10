@@ -423,6 +423,16 @@ async def test_a_real_default_still_gets_the_solid_button():
     assert _styles(timetable)[0] != _styles(timetable)[1]
 
 
+async def test_route_picker_only_emphasises_all_routes(monkeypatch):
+    monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=[]))
+    picker, content = await command("@公車/交通市公車 lang=en stop=nthu choose=1")
+    assert "All routes" in content
+    styles = _styles(picker)
+    assert len(styles) >= 3
+    assert styles[0] != styles[1]
+    assert len(set(styles[1:])) == 1
+
+
 @pytest.mark.parametrize("direction", ["0", "1"])
 def test_each_direction_lists_boarding_stops_not_its_terminus(direction):
     """往新竹原本把終點新竹轉運站當成一列 —— 沒有人在終點站等車，而真正的
