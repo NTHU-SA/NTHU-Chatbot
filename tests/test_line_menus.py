@@ -48,8 +48,9 @@ async def test_english_library_pagination_and_cache(monkeypatch):
 
 
 @pytest.fixture
-def menu_config(monkeypatch):
+def menu_config(monkeypatch, tmp_path):
     monkeypatch.setattr(rich_menu, "LIFF_ID", "test-liff")
+    monkeypatch.setattr(rich_menu, "JOURNAL_DIRECTORY", tmp_path)
     monkeypatch.setattr(
         rich_menu,
         "rich_menu_list",
@@ -97,7 +98,7 @@ def test_migration_uploads_before_alias_cutover_and_can_restore(tmp_path, menu_c
             rich_menu, "snapshot", side_effect=[old, {"aliases": new, "default": new["menu-main"]}]
         ),
     ):
-        rich_menu.set_rich_menu(journal)
+        rich_menu.set_rich_menu(journal.name)
         calls = [c[0] for c in sequence.mock_calls]
         assert max(i for i, c in enumerate(calls) if c == "blob.set_rich_menu_image") < calls.index(
             "api.update_rich_menu_alias"
@@ -109,7 +110,7 @@ def test_migration_uploads_before_alias_cutover_and_can_restore(tmp_path, menu_c
             call.args[0].name == f"{key}:{record['migration']}"
             for key, call in zip(aliases, api.create_rich_menu.call_args_list, strict=True)
         )
-        rich_menu.set_rich_menu(journal, rollback=True)
+        rich_menu.set_rich_menu(journal.name, rollback=True)
     api.set_default_rich_menu.assert_called_with("old")
     assert api.delete_rich_menu_alias.call_count == 3
     api.delete_rich_menu.assert_not_called()
@@ -179,20 +180,29 @@ def test_partial_migration_journal_rolls_back_and_allows_new_attempt(
         patch.object(rich_menu, "point", side_effect=point),
     ):
         with pytest.raises(TimeoutError):
-            rich_menu.set_rich_menu(journal)
+            rich_menu.set_rich_menu(journal.name)
         partial = json.loads(journal.read_text())
         assert partial["before"] == before
         if fail_at == "upload":
             assert partial["new"]["menu-more"] == "new-1"
             assert partial["uploaded"] == ["menu-main"]
         with pytest.raises(FileExistsError):
-            rich_menu.set_rich_menu(journal)
-        rich_menu.set_rich_menu(journal, rollback=True)
-        rich_menu.set_rich_menu(journal, rollback=True)
+            rich_menu.set_rich_menu(journal.name)
+        rich_menu.set_rich_menu(journal.name, rollback=True)
+        rich_menu.set_rich_menu(journal.name, rollback=True)
         assert aliases == before["aliases"]
         ids = json.loads(journal.read_text())["new"]
         assert ids["menu-more"] == "new-1" and "existing" not in ids.values()
         api.delete_rich_menu.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "journal",
+    ["../rollback.json", "nested/rollback.json", "/tmp/rollback.json", "rollback.txt", "."],
+)
+def test_journal_path_rejects_paths_outside_journal_directory(menu_config, journal):
+    with pytest.raises(ValueError, match=r"Journal must be a \.json filename"):
+        rich_menu.journal_path(journal)
 
 
 def test_missing_liff_id_fails_dry_run_before_assets(monkeypatch):

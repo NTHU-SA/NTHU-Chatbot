@@ -41,8 +41,8 @@
 
 ```sh
 uv run python -m scripts.rich_menu
-uv run python -m scripts.rich_menu --apply /private/path/staging-menu.json
-uv run python -m scripts.rich_menu --rollback /private/path/staging-menu.json
+uv run python -m scripts.rich_menu --apply staging-menu.json
+uv run python -m scripts.rich_menu --rollback staging-menu.json
 ```
 
 ## 本機驗證結果

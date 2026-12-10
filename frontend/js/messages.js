@@ -180,17 +180,17 @@ export function toolNode(name, args, done, isStatic, title) {
 }
 
 export function finishTool(node, callId, data) {
-  const t = node.querySelector(`.tool[data-call="${CSS.escape(callId)}"]`);
-  if (!t) return;
+  const tool = node.querySelector(`.tool[data-call="${CSS.escape(callId)}"]`);
+  if (!tool) return;
   const status = data.ok ? "ok" : "err";
-  t.classList.remove("running");
-  t.classList.add(status);
-  t.querySelector(".label").textContent = toolLabel(status);
+  tool.classList.remove("running");
+  tool.classList.add(status);
+  tool.querySelector(".label").textContent = toolLabel(status);
   const dur = document.createElement("span");
   dur.className = "dur";
   dur.textContent = `${(data.duration_ms / 1000).toFixed(1)}s`;
-  t.querySelector("summary").append(dur);
-  if (data.result_preview) t.querySelector("pre").textContent += `\n${t("tool_result")}: ${data.result_preview}`;
+  tool.querySelector("summary").append(dur);
+  if (data.result_preview) tool.querySelector("pre").textContent += `\n${t("tool_result")}: ${data.result_preview}`;
 }
 
 // "思考中 · 12s" row shown whenever the model is working but nothing is

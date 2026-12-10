@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import struct
 import tempfile
 from pathlib import Path
@@ -28,6 +29,7 @@ LIFF_ID = os.getenv("LIFF_ID", "")
 configuration = Configuration(access_token=os.getenv("LINE_CHANNEL_ACCESS_TOKEN"))
 ASSETS = Path(__file__).resolve().parents[1] / "data/richmenu"
 SIZE = (2500, 1000)
+JOURNAL_DIRECTORY = Path(__file__).resolve().parents[1] / ".rich-menu"
 PAGES = {
     "main": [
         ("校園交通", "Transport", "transport.open", (0, 200, 810, 800)),
@@ -172,6 +174,7 @@ def point(api, name, current, target):
 
 def save_journal(journal, record):
     """Keep the preceding valid record if writing a new checkpoint fails."""
+    journal = journal_path(journal)
     with tempfile.NamedTemporaryFile(mode="w", dir=journal.parent, delete=False) as file:
         temporary = Path(file.name)
         try:
@@ -181,6 +184,18 @@ def save_journal(journal, record):
             os.replace(temporary, journal)
         finally:
             temporary.unlink(missing_ok=True)
+
+
+def journal_path(journal):
+    path = Path(journal)
+    if path.parent not in (Path("."), JOURNAL_DIRECTORY) or not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9._-]*\.json", path.name
+    ):
+        raise ValueError("Journal must be a .json filename without a directory")
+    JOURNAL_DIRECTORY.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if JOURNAL_DIRECTORY.is_symlink():
+        raise ValueError("Journal directory must not be a symbolic link")
+    return JOURNAL_DIRECTORY / path.name
 
 
 def restore(api, journal, current):
@@ -214,6 +229,7 @@ def set_rich_menu(journal=None, *, rollback=False):
         validate()
     if not configuration.access_token or not journal:
         raise ValueError("A journal path and LINE_CHANNEL_ACCESS_TOKEN are required")
+    journal = journal_path(journal)
     with ApiClient(configuration) as client:
         api = MessagingApi(client)
         current = snapshot(api)
