@@ -74,9 +74,9 @@ def _table_card(title, rows, *, note="", heading="", columns=(), widths=(3, 2)) 
     if note:
         contents.append(text(note, size="caption", color="muted"))
     card = bubble(title, contents)
-    surface = FLEX_THEME["colors"]["surface"]
-    card["header"]["backgroundColor"] = surface
-    card["styles"]["body"]["backgroundColor"] = surface
+    # 表格本身留白底，標題仍用主題色 —— 其餘每一張卡都是這樣，而且輪播時
+    # 色塊比陰影更能讓人看出一張卡到哪裡結束。
+    card["styles"]["body"]["backgroundColor"] = FLEX_THEME["colors"]["surface"]
     return card
 
 
