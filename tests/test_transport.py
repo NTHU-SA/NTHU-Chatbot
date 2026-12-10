@@ -268,7 +268,7 @@ async def test_parallel_tdx_bike_failure_uses_single_domain_error(monkeypatch):
 
 @pytest.mark.parametrize(
     ("direction", "names"),
-    [("1", ["新竹轉運站", "馬偕醫院", "清華大學"]), ("0", ["清華大學", "馬偕醫院", "新竹轉運站"])],
+    [("1", ["新竹轉運站", "馬偕醫院", "清華大學"]), ("0", ["臺北轉運站", "清華大學", "馬偕醫院"])],
 )
 async def test_coach_mainline_fixture_filters_ids_before_next_arrival(
     monkeypatch, direction, names
@@ -393,3 +393,15 @@ async def test_shuttle_entry_starts_with_directions_and_carries_ancillary_links(
         "Transport menu",
     ]
     assert actions[-1]["data"] == "v=1&a=transport.open&lang=en"
+
+
+@pytest.mark.parametrize("direction", ["0", "1"])
+def test_each_direction_lists_boarding_stops_not_its_terminus(direction):
+    """往新竹原本把終點新竹轉運站當成一列 —— 沒有人在終點站等車，而真正的
+    上車點臺北轉運站從來沒被查過。"""
+    listed = [names[0] for names, _ in transport.COACH_BOARDING[direction]]
+    terminus = "新竹轉運站" if direction == "0" else "臺北轉運站"
+    origin = "臺北轉運站" if direction == "0" else "新竹轉運站"
+    assert terminus not in listed
+    assert listed[0] == origin
+    assert len(listed) == 3
