@@ -27,14 +27,20 @@ def transport_card(
     rows: list[tuple[str, str]] | None = None,
     note: str = "",
     actions: list[dict] | None = None,
+    recommend_first: bool = False,
 ) -> list[FlexMessage]:
+    """`recommend_first` 只在第一個選項真的是預設時才給。
+
+    實心按鈕是在說「多數人要的是這個」。平行的選項（站牌、路線編號）沒有這種
+    關係，強調第一個只會讓人以為自己選錯。
+    """
     contents = []
     for label, value in rows or []:
         contents.append(
             inset([text(value, size="value", weight="bold"), text(label, color="muted")])
         )
     contents.extend(
-        button(choice, primary=not rows and index == 0)
+        button(choice, primary=recommend_first and not rows and index == 0)
         for index, choice in enumerate(choices or [])
     )
     if note:
@@ -50,8 +56,8 @@ def transport_card(
     ]
 
 
-def comparison(title, rows, *, actions, note="", heading="", columns=(), widths=(3, 2)):
-    """Render one wrapping grid. All rows share the same column widths."""
+def _table_card(title, rows, *, note="", heading="", columns=(), widths=(3, 2)) -> dict:
+    """一張表格卡。所有列共用同一組欄寬。"""
     contents = []
     if heading:
         contents.append(text(heading, weight="bold"))
@@ -77,13 +83,37 @@ def comparison(title, rows, *, actions, note="", heading="", columns=(), widths=
     if note:
         contents.append(text(note, size="caption", color="muted"))
     card = bubble(title, contents)
-    surface = FLEX_THEME["colors"]["surface"]
-    card["header"]["backgroundColor"] = surface
-    card["styles"]["body"]["backgroundColor"] = surface
+    # 表格本身留白底，標題仍用主題色 —— 其餘每一張卡都是這樣，而且輪播時
+    # 色塊比陰影更能讓人看出一張卡到哪裡結束。
+    card["styles"]["body"]["backgroundColor"] = FLEX_THEME["colors"]["surface"]
+    return card
+
+
+def comparison(title, rows, *, actions, note="", heading="", columns=(), widths=(3, 2)):
+    """Render one wrapping grid. All rows share the same column widths."""
+    card = _table_card(title, rows, note=note, heading=heading, columns=columns, widths=widths)
     return [
         FlexMessage(
             alt_text=" · ".join(filter(None, [title, heading])),
             contents=FlexContainer.from_dict(card),
+            quick_reply=_quick_reply(actions),
+        )
+    ]
+
+
+def comparison_carousel(sections, *, actions):
+    """一個方向一張卡，左右滑動切換，不必按鈕來回。
+
+    每張卡都帶著自己的標題與方向，因為滑到哪一張就只看得到那一張。
+    """
+    cards = [_table_card(**section) for section in sections]
+    alt = " · ".join(
+        filter(None, [sections[0]["title"], *(section.get("heading", "") for section in sections)])
+    )
+    return [
+        FlexMessage(
+            alt_text=alt,
+            contents=FlexContainer.from_dict({"type": "carousel", "contents": cards}),
             quick_reply=_quick_reply(actions),
         )
     ]
