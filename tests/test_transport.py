@@ -8,6 +8,7 @@ import pytest
 from src.app.handlers.command_handler import command_handler
 from src.infrastructure.transport.tdx import TdxClient, TransportUnavailable
 from src.modules.bus import bus, transport
+from templates.messages.flex_theme import FLEX_THEME
 
 NOW = datetime(2026, 12, 6, 13, 0, tzinfo=UTC)
 
@@ -269,7 +270,7 @@ async def test_parallel_tdx_bike_failure_uses_single_domain_error(monkeypatch):
 
 @pytest.mark.parametrize(
     ("direction", "names"),
-    [("1", ["新竹轉運站", "馬偕醫院", "清華大學"]), ("0", ["清華大學", "馬偕醫院", "新竹轉運站"])],
+    [("1", ["新竹轉運站", "馬偕醫院", "清華大學"]), ("0", ["臺北轉運站", "清華大學", "馬偕醫院"])],
 )
 async def test_coach_mainline_fixture_filters_ids_before_next_arrival(
     monkeypatch, direction, names
@@ -319,13 +320,16 @@ async def test_coach_mainline_fixture_filters_ids_before_next_arrival(
     monkeypatch.setattr(client, "_get", fetch)
     monkeypatch.setattr(transport, "tdx", client)
     message, _ = await command(f"@公車/交通客運 stop=mackay direction={direction}")
+    leading = message["contents"]["contents"][0]
     cells = [
         [c["text"] for c in r["contents"]]
-        for r in message["contents"]["body"]["contents"]
+        for r in leading["body"]["contents"]
         if r["type"] == "box"
     ]
     assert cells == [[names[0], "即將到站"], [names[1], "無即時資訊"], [names[2], "約 2 分"]]
+    # 兩個方向一次問完，換方向不必再打一次 TDX。
     assert fetch.await_count == 2
+    assert len(message["contents"]["contents"]) == 2
 
 
 async def test_stale_bike_history_keeps_single_station(monkeypatch):
@@ -394,8 +398,6 @@ async def test_shuttle_entry_starts_with_directions_and_carries_ancillary_links(
         "Transport menu",
     ]
     assert actions[-1]["data"] == "v=1&a=transport.open&lang=en"
-
-
 async def test_an_outage_is_stated_once_not_once_per_station(monkeypatch):
     """來源掛掉時，三個站各寫一次「無即時資訊」等於同一句話講四遍。"""
     monkeypatch.setattr(transport.tdx, "bikes", AsyncMock(side_effect=TransportUnavailable))
@@ -418,3 +420,119 @@ async def test_the_two_number_columns_sit_together_on_the_right(monkeypatch):
     ]
     assert [cell["align"] for cell in header] == ["start", "end", "end"]
     assert [cell["flex"] for cell in header] == [6, 2, 2]
+
+
+def _styles(message: dict) -> list[str]:
+    return [
+        item["style"]
+        for item in message["contents"]["body"]["contents"]
+        if item["type"] == "button"
+    ]
+
+
+async def test_parallel_stop_choices_are_all_weighted_the_same():
+    """四個站牌沒有主次之分，實心第一顆會讓人以為多數人選那個。"""
+    card, content = await command("@公車/交通市公車")
+    assert "新竹市公車" in content
+    styles = _styles(card)
+    assert len(styles) == 4
+    assert len(set(styles)) == 1
+
+
+async def test_a_real_default_still_gets_the_solid_button():
+    """「今日接下來班次」和「所有路線」確實是預設，強調它們是對的。"""
+    timetable, content = await command("@公車/交通班表")
+    assert "校車班表" in content or "Shuttle" in content
+    assert _styles(timetable)[0] != _styles(timetable)[1]
+
+
+async def test_route_picker_only_emphasises_all_routes(monkeypatch):
+    monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=[]))
+    picker, content = await command("@公車/交通市公車 lang=en stop=nthu choose=1")
+    assert "All routes" in content
+    styles = _styles(picker)
+    assert len(styles) >= 3
+    assert styles[0] != styles[1]
+    assert len(set(styles[1:])) == 1
+
+
+@pytest.mark.parametrize("direction", ["0", "1"])
+def test_each_direction_lists_boarding_stops_not_its_terminus(direction):
+    """往新竹原本把終點新竹轉運站當成一列 —— 沒有人在終點站等車，而真正的
+    上車點臺北轉運站從來沒被查過。"""
+    listed = [names[0] for names, _ in transport.COACH_BOARDING[direction]]
+    terminus = "新竹轉運站" if direction == "0" else "臺北轉運站"
+    origin = "臺北轉運站" if direction == "0" else "新竹轉運站"
+    assert terminus not in listed
+    assert listed[0] == origin
+    assert len(listed) == 3
+
+
+async def test_both_coach_directions_arrive_as_two_swipeable_cards(monkeypatch):
+    """換方向原本要按一次按鈕再打一次 TDX；兩張卡一次給完，用滑的。"""
+    monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=[]))
+    card, _ = await command("@公車/交通客運")
+    assert card["contents"]["type"] == "carousel"
+    cards = card["contents"]["contents"]
+    assert [c["body"]["contents"][0]["text"] for c in cards] == ["往臺北轉運站", "往新竹轉運站"]
+    # 每張卡都帶著自己的標題 —— 滑到哪一張就只看得到那一張。
+    assert {c["header"]["contents"][0]["text"] for c in cards} == {"豪泰 2011 主線"}
+    transport.tdx.bus_arrivals.assert_awaited_once()
+
+    labels = [item["action"]["label"] for item in card["quickReply"]["items"]]
+    assert "切換方向" not in labels and "往新竹轉運站" not in labels
+
+
+async def test_each_direction_lists_its_own_boarding_stops(monkeypatch):
+    monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=[]))
+    card, _ = await command("@公車/交通客運")
+    stops = [
+        [row["contents"][0]["text"] for row in c["body"]["contents"] if row["type"] == "box"]
+        for c in card["contents"]["contents"]
+    ]
+    assert stops == [
+        ["新竹轉運站", "馬偕醫院", "清華大學"],
+        ["臺北轉運站", "清華大學", "馬偕醫院"],
+    ]
+
+
+async def test_every_card_wears_the_same_header_colour(monkeypatch):
+    """表格卡原本把標題改成白底，全 bot 只有它們三張是這樣。"""
+    monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=[]))
+    monkeypatch.setattr(transport.tdx, "bikes", AsyncMock(return_value=([], [])))
+    tint = FLEX_THEME["colors"]["tint"]
+    tables = {"@公車/交通市公車 stop=nthu", "@公車/交通客運", "@公車/交通YouBike"}
+    for cmd in {"@公車", "@公車/交通市公車"} | tables:
+        message, _ = await command(cmd)
+        container = message["contents"]
+        cards = container["contents"] if container["type"] == "carousel" else [container]
+        for card in cards:
+            assert card["header"]["backgroundColor"] == tint, cmd
+            # 只有標題染色：表格卡的內容仍是白底，選單卡維持原本的淺灰。
+            body = card["styles"]["body"]["backgroundColor"]
+            assert body == (
+                FLEX_THEME["colors"]["surface"]
+                if cmd in tables
+                else FLEX_THEME["colors"]["background"]
+            ), cmd
+
+
+def _footer_styles(message: dict) -> list[str]:
+    return [item["style"] for item in message["contents"]["footer"]["contents"]]
+
+
+async def test_back_looks_the_same_on_every_transport_card():
+    """返回 之前在只有它一顆的卡上是實心，旁邊多一顆就變淺色。"""
+    timetable, _ = await command("@公車/交通班表")
+    stops, _ = await command("@公車/交通市公車")
+    assert _footer_styles(timetable) == ["link"]
+    assert _footer_styles(stops) == ["link", "link"]
+
+
+async def test_the_official_site_is_not_the_main_action():
+    """實心按鈕會把人推出 LINE —— 這張卡的主要動作是選一個站。"""
+    stops, content = await command("@公車/交通市公車")
+    labels = [item["action"]["label"] for item in stops["contents"]["footer"]["contents"]]
+    assert labels == ["官方動態", "返回"]
+    assert "hccg.gov.tw" in content
+    assert all(style == "link" for style in _footer_styles(stops))
