@@ -10,6 +10,7 @@ from src.application.models.transport import CITY_STOPS, TZ
 from src.core.config import transport_enabled
 from src.core.locale import current_locale, message, ui
 from src.infrastructure.transport.tdx import TdxClient, TransportUnavailable, source_time
+from templates.messages.result_message import tdx_reply
 from templates.messages.transport_message import (
     availability_message,
     comparison,
@@ -20,7 +21,7 @@ from templates.messages.transport_message import (
     website,
 )
 
-from .arrivals import city_arrivals, coach_stop_rows, route_groups, updated
+from .arrivals import city_arrivals, coach_stop_rows, route_groups
 
 tdx = TdxClient()
 CITY_SITE = "https://hisatisfy.hccg.gov.tw/ibusWeb/Businfo/rt"
@@ -137,20 +138,15 @@ async def city_view(event):
     if choosing:
         return route_picker(data, title, stop, direction, event.params.get("page", "1"))
     views = city_arrivals(data, lang, datetime.now(TZ))
+    shown = views[:8]
     note = (
-        updated((v["stamp"] for v in views[:8]), lang)
-        if views
-        else ui("此站與方向暫無即時資料。", "No live data for this stop and direction.")
+        "" if shown else ui("此站與方向暫無即時資料。", "No live data for this stop and direction.")
     )
     if len(views) > 8:
-        note += ui(" · 選擇路線可查看更多", " · Choose route for more")
+        note = ui("選擇路線可查看更多班次", "Choose a route for more arrivals.")
     logger.info("Transport query=city outcome={}", "ok" if views else "empty")
-    return grouped_arrivals(
-        title,
-        route_groups(views[:8]),
-        note=note,
-        actions=controls,
-    )
+    cards = grouped_arrivals(title, route_groups(shown), note=note, actions=controls)
+    return tdx_reply(cards, message("result.city", stop=title), (v["result_stamp"] for v in shown))
 
 
 @command_handler.add_command("交通客運")
@@ -191,27 +187,27 @@ async def coach_view(event):
         )
     now = datetime.now(TZ)
     sections = []
-    live = False
+    stamps = []
     for direction in order:
         stops = coach_stop_rows(arrivals, int(direction), lang, now)
-        live = live or any(view["stamp"] for _, view in stops)
+        stamps.extend(view["result_stamp"] for _, view in stops if view["result_stamp"])
         sections.append(
             {
                 "title": ui("豪泰 2011 主線", "Howtai 2011 Main Line"),
                 "heading": headings[direction],
                 "rows": [(name, view["primary"]) for name, view in stops],
                 "note": (
-                    updated((view["stamp"] for _, view in stops), lang)
-                    if stops
-                    else ui("此方向暫無站點資料。", "No stop data for this direction.")
+                    "" if stops else ui("此方向暫無站點資料。", "No stop data for this direction.")
                 ),
             }
         )
     logger.info(
         "Transport query=coach outcome={}",
-        "ok" if live else "empty",
+        "ok" if stamps else "empty",
     )
-    return comparison_carousel(sections, actions=actions)
+    return tdx_reply(
+        comparison_carousel(sections, actions=actions), message("result.coach"), stamps
+    )
 
 
 @command_handler.add_command("交通YouBike")
@@ -243,7 +239,6 @@ async def bike_view(event):
     now = datetime.now(TZ)
     items = []
     stamps = []
-    live = False
     for tdx_name, zh, en in BIKE_STOPS.values():
         row = counts.get(ids.get(tdx_name), {})
         item = {
@@ -256,26 +251,26 @@ async def bike_view(event):
         if row and not stamp and (row.get("UpdateTime") or row.get("SrcUpdateTime")):
             item["message"] = ui("資料過期", "Stale data")
         if stamp:
-            stamps.append(stamp)
             rent, slots = row.get("AvailableRentBikes"), row.get("AvailableReturnBikes")
             if row.get("ServiceStatus") in {0, 2}:
                 item |= {
                     "status": "offline",
                     "message": ui("站點暫不服務", "Station out of service"),
                 }
-                live = True
+                stamps.append(stamp)
             elif row.get("ServiceStatus") == 1 and all(
                 type(count) is int and count >= 0 for count in (rent, slots)
             ):
                 item |= {"status": "live", "rent": rent, "return": slots}
-                live = True
+                stamps.append(stamp)
         items.append(item)
-    outcome = "unavailable" if error else "ok" if live else "empty"
+    outcome = "unavailable" if error else "ok" if stamps else "empty"
     logger.info("Transport query=bike outcome={}", outcome)
-    return availability_message(
+    cards = availability_message(
         items,
         title=ui("YouBike · 清華大學站點", "YouBike · NTHU stations"),
-        note=error or updated(stamps, lang),
+        note=error,
         actions=actions,
         lang=lang,
     )
+    return tdx_reply(cards, message("result.bike"), stamps)

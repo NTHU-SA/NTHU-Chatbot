@@ -1,26 +1,27 @@
 :root {
   color-scheme: light;
-  --bg: #f3f1f7;
+  --bg: #f5f5f5;
   --surface: #ffffff;
-  --text: #2d2935;
-  --muted: #696173;
-  --line: #ded9e7;
+  --text: #000000;
+  --muted: #2d2d2d;
+  --line: #e1dde8;
   /* The active tab in data/richmenu/menu-main.png. */
-  --brand: #7362a2;
+  --brand: var(--action-bg);
   --brand-hover: #615187;
   --brand-ink: #ffffff;
-  --focus: #7362a2;
+  --focus: var(--brand);
   --control-line: #9c92ae;
-  --selected: #e6e0f0;
+  --selected: var(--line);
   --glass: rgb(255 255 255 / .76);
   --glass-edge: rgb(255 255 255 / .9);
-  --canvas-wash: #e9e4f1;
-  --canvas-light: #faf9fc;
-  --mark-bg: #e9e3f2;
+  --canvas-wash: var(--line);
+  --canvas-light: var(--bg);
+  --mark-bg: var(--selected);
   --disabled-bg: #e5e0ec;
   --disabled-ink: #746b80;
-  --user-bubble: var(--brand);
-  --user-ink: #ffffff;
+  --action-bg: #7362a2;
+  --user-bubble: var(--action-bg);
+  --user-ink: var(--brand-ink);
   --assistant-bubble: #ffffff;
   --tool-bg: #eeebf3;
   --tool-ok: #2e7d32;
@@ -98,27 +99,24 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #19171f;
-  --surface: #25222d;
-  --text: #f1edf6;
-  --muted: #b8afc8;
-  --line: #40394e;
-  --brand: #bdb0df;
-  --brand-hover: #d0c4ec;
-  --brand-ink: #241c35;
+  --bg: #2d2d2d;
+  --surface: #383838;
+  --text: #f5f5f5;
+  --muted: #e1dde8;
+  --line: #565656;
+  --brand: #e1dde8;
   --focus: #c5b6ed;
   --control-line: #7c708f;
   --selected: #393047;
-  --glass: rgb(37 34 45 / .86);
+  --glass: rgb(56 56 56 / .86);
   --glass-edge: rgb(218 205 245 / .12);
-  --canvas-wash: #282134;
-  --canvas-light: #1e1b26;
+  --canvas-wash: var(--bg);
+  --canvas-light: var(--bg);
   --mark-bg: #342c44;
   --disabled-bg: #3c3548;
   --disabled-ink: #b0a5c0;
-  --user-bubble: #7362a2;
-  --assistant-bubble: #292530;
-  --tool-bg: #302b3b;
+  --assistant-bubble: var(--surface);
+  --tool-bg: #424242;
   --tool-ok: #81c784;
   --tool-err: #ef9a9a;
 }
@@ -398,7 +396,7 @@ button:disabled { cursor: not-allowed; }
 .send-btn {
   display: inline-grid; place-items: center; flex-shrink: 0; align-self: flex-end;
   width: var(--button-height); height: var(--button-height); border: 0; border-radius: 50%;
-  background: var(--brand); color: var(--brand-ink); cursor: pointer;
+  background: var(--action-bg); color: var(--brand-ink); cursor: pointer;
   transition: background var(--motion-fast), transform var(--motion-fast) var(--ease-out);
 }
 .send-btn:disabled { background: var(--disabled-bg); color: var(--disabled-ink); cursor: not-allowed; }
@@ -420,7 +418,7 @@ button:disabled { cursor: not-allowed; }
 }
 .btn {
   min-height: var(--button-height); border: 0; border-radius: var(--radius-full); padding: var(--space-3) var(--space-6); font: inherit; font-size: var(--text-md); font-weight: 600; cursor: pointer;
-  background: var(--brand); color: var(--brand-ink);
+  background: var(--action-bg); color: var(--brand-ink);
   transition: background var(--motion-fast), transform var(--motion-fast) var(--ease-out);
 }
 .btn.ghost { background: var(--tool-bg); color: var(--text); }

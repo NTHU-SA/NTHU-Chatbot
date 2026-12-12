@@ -45,6 +45,7 @@ def test_palette_has_readable_body_and_button_contrast():
     for route in FLEX_THEME["routes"].values():
         assert contrast(route["ink"], route["tint"]) >= 4.5
         assert contrast(route["ink"], COLORS["surface"]) >= 4.5
+        assert contrast(route["ink"], COLORS["tint"]) >= 4.5
 
 
 @pytest.mark.parametrize(
@@ -78,16 +79,16 @@ def test_friend_links_use_supplied_account_and_percent_encoded_share_text():
     assert "hero" not in friend_message().contents.to_dict()
 
 
-async def test_share_postback_and_old_aliases_resolve_to_same_card():
+async def test_share_postback_and_command_resolve_to_same_card():
     from src.app.handlers.command_handler import command_handler
+    from src.app.handlers.postbacks import decode
 
     expected = await command_handler.process_message("@神奇海螺/分享清華校園情報員", "user")
-    for alias in ["分享給好友", "分享狗狗情報員", "新增情報員好友"]:
-        messages = await command_handler.process_message(f"@神奇海螺/{alias}", "user")
-        assert [m.to_dict() for m in messages] == [m.to_dict() for m in expected]
     menu = await command_handler.process_message("@神奇海螺", "user")
     action = menu[0].contents.contents[0].footer.contents[0].action
     assert action.data == "v=1&a=magic.share&lang=zh"
+    messages = await command_handler.process_message(decode(action.data), "user")
+    assert [m.to_dict() for m in messages] == [m.to_dict() for m in expected]
 
 
 def test_carousel_preserves_actions_images_and_does_not_mutate_source():
@@ -145,7 +146,7 @@ def test_jinja_cards_escape_dynamic_data_and_preserve_zero():
         )
     )
     assert FlexContainer.from_dict(library_card).to_dict() == library_card
-    assert library_card["body"]["contents"][1]["contents"][1]["text"] == "0"
+    assert library_card["body"]["contents"][2]["contents"][1]["text"] == "0"
     info_card = json.loads(
         env.get_template("library_info.json.jinja").render(
             data={"今日日期": '日期 "A"', "總館開館": "08:00\n22:00", "人社開館": "休館"}
@@ -158,7 +159,7 @@ async def test_global_theme_changes_reach_all_builders_templates_and_cached_menu
     from scripts.build_flex_preview import build_samples
     from src.app.handlers.command_handler import command_handler
 
-    previous = await command_handler.auto_generate_default_menu("bus")
+    previous = await command_handler.auto_generate_default_menu("library")
     changed = copy.deepcopy(FLEX_THEME)
     changed["colors"].update(brand="#4D4480", tint="#ECE8F6", background="#F6F4FA")
     changed["typography"].update(title="xl", body="md")
@@ -170,50 +171,44 @@ async def test_global_theme_changes_reach_all_builders_templates_and_cached_menu
     samples = await build_samples()
     for sample in samples:
         for message in sample["messages"]:
+            if message["type"] != "flex":
+                continue
             content = message["contents"]
             cards = content["contents"] if content["type"] == "carousel" else [content]
             for card in cards:
-                # 公車卡刻意用路線色當標題底，說明泡泡則把標題讓給內文
-                route_tints = {route["tint"] for route in FLEX_THEME["routes"].values()}
-                # 路線待確認的卡沒有專屬色，退回中性底
-                allowed = {
-                    FLEX_THEME["colors"]["surface"],
-                    "#ECE8F6",
-                    FLEX_THEME["colors"]["background"],
-                    *route_tints,
-                }
-                assert card["header"]["backgroundColor"] in allowed
+                assert card["header"]["backgroundColor"] == "#ECE8F6"
                 assert card["header"]["paddingAll"] == "24px"
                 heading = card["header"]["contents"][0]
                 if heading["type"] == "box":
                     heading = heading["contents"][0]
                 assert heading["size"] in {"xl", "sm"}
                 assert card["body"]["paddingAll"] == "24px"
-                assert card["styles"]["body"]["backgroundColor"] == (
-                    FLEX_THEME["colors"]["surface"]
-                    if sample["id"].startswith(
-                        ("transport-bike", "transport-city", "transport-coach")
-                    )
-                    else "#F6F4FA"
+                key = sample["id"].removesuffix("-en")
+                progress = (
+                    key in {"quest-library", "quest-bus"} and message is sample["messages"][-1]
                 )
-                # 系統訊息、公車說明泡泡與新手任務進度用較窄的 notice_size
-                if sample["id"] not in {"system", "bus-none", "quest", "quest-en"}:
-                    assert card["size"] == "giga"
-                else:
+                tables = {
+                    "library",
+                    "quest-library",
+                    "bus",
+                    "bus-unknown",
+                    "transport-bike",
+                    "transport-city",
+                    "transport-city-error",
+                    "transport-coach",
+                }
+                assert card["styles"]["body"]["backgroundColor"] == (
+                    FLEX_THEME["colors"]["surface"] if key in tables and not progress else "#F6F4FA"
+                )
+                if key.startswith("status-") or key in {"system", "bus-none", "quest"} or progress:
                     assert card["size"] == FLEX_THEME["components"]["notice_size"]
-                # 公車到站卡的「重新整理」刻意染成該線的顏色
-                route_inks = {route["ink"] for route in FLEX_THEME["routes"].values()}
+                else:
+                    assert card["size"] == "giga"
                 for component in card.get("footer", {}).get("contents", []):
                     if component["type"] == "button":
-                        assert component["color"] in {
-                            "#4D4480",
-                            FLEX_THEME["colors"]["surface"],
-                            FLEX_THEME["colors"]["brand"],
-                            FLEX_THEME["colors"]["muted"],
-                            *route_inks,
-                        }
+                        assert component["color"] == "#4D4480"
                         assert component["height"] == "md"
-    assert await command_handler.auto_generate_default_menu("bus") is not previous
+    assert await command_handler.auto_generate_default_menu("library") is not previous
 
 
 def test_buttons_are_tall_enough_to_tap():

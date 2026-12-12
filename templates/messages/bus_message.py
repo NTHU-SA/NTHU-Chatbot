@@ -11,7 +11,7 @@ from src.app.handlers.postbacks import action_data
 from src.application.models.transport import CAMPUS_STOPS, TZ
 from src.core.locale import tr
 
-from .flex_theme import FLEX_THEME, bubble, button, text
+from .flex_theme import FLEX_THEME, bubble, button, result_card, table_row, text
 
 NTHUMODS_URL = "https://nthumods.com/zh/bus"
 
@@ -93,7 +93,7 @@ def _color(name: str) -> str:
 
 
 def _separator() -> dict:
-    return {"type": "separator", "margin": "md", "color": _color("line")}
+    return {"type": "separator", "color": _color("line")}
 
 
 def short_stop(stop: str, lang: str = "zh") -> str:
@@ -169,25 +169,6 @@ def countdown_text(minutes: int | None, lang: str = "zh") -> str:
     return tr(lang, f"還有 {hours} 小時 {rest} 分", f"In {hours} hr {rest} min")
 
 
-def _action_footer(action: dict, ink: str) -> dict:
-    """說明泡泡自己的出口；到站卡的動作全部放在 Quick Reply。"""
-    return {
-        "type": "box",
-        "layout": "vertical",
-        "paddingAll": FLEX_THEME["spacing"]["footer"],
-        "backgroundColor": _color("surface"),
-        "contents": [
-            {
-                "type": "button",
-                "style": "link",
-                "height": FLEX_THEME["components"]["button_height"],
-                "color": ink,
-                "action": action,
-            }
-        ],
-    }
-
-
 def fare_badge(note: str, lang: str = "zh") -> dict:
     """要花錢的車給橘色標籤，不能跟一般備註長得一樣。"""
     return {
@@ -196,7 +177,6 @@ def fare_badge(note: str, lang: str = "zh") -> dict:
         "backgroundColor": _color("warning_tint"),
         "cornerRadius": FLEX_THEME["radii"]["badge"],
         "paddingAll": FLEX_THEME["spacing"]["row"],
-        "margin": "md",
         "contents": [
             {
                 "type": "text",
@@ -261,7 +241,7 @@ def stops_line(stops: list[str], stop_name: str, lang: str = "zh") -> dict:
     spans = [{"type": "span", "text": prefix, "color": _color("muted")}]
     for index, stop in enumerate(stops):
         if index:
-            spans.append({"type": "span", "text": " › ", "color": _color("line")})
+            spans.append({"type": "span", "text": " › ", "color": _color("brand")})
         here = stop == stop_name
         spans.append(
             {
@@ -280,131 +260,62 @@ def stops_line(stops: list[str], stop_name: str, lang: str = "zh") -> dict:
     }
 
 
-def transit_result_card(
-    title: str,
-    subtitle: str,
-    primary: str,
-    secondary: str,
-    *,
-    details: list[dict] | None = None,
-    notes: list[dict] | None = None,
-    route_key: str | None = None,
-    badge: dict | None = None,
-    size: str | None = None,
-) -> dict:
-    """Shared bus-first result card used by campus schedules and TDX arrivals."""
-    route = FLEX_THEME["routes"].get(route_key or "")
-    tint = route["tint"] if route else _color("background" if route_key else "tint")
-    ink = route["ink"] if route else _color("muted" if route_key else "brand")
-    body = [
-        {
-            **text(primary, size="arrival", weight="bold"),
-            "color": ink,
-        },
-        text(secondary, size="value"),
-    ]
-    if badge:
-        body.append(badge)
-    if details:
-        body.append(_separator())
-        body.extend(details)
-    if notes:
-        body.extend(notes)
-    return {
-        "type": "bubble",
-        "size": size or FLEX_THEME["components"]["bubble_size"],
-        "header": {
-            "type": "box",
-            "layout": "vertical",
-            "paddingAll": FLEX_THEME["spacing"]["header"],
-            "backgroundColor": tint,
-            "spacing": "xs",
-            "contents": [
-                {
-                    **text(title, size="title", weight="bold"),
-                    "color": ink,
-                },
-                {
-                    **text(subtitle, size="caption"),
-                    "color": ink,
-                },
-            ],
-        },
-        "body": {
-            "type": "box",
-            "layout": "vertical",
-            "paddingAll": FLEX_THEME["spacing"]["body"],
-            "spacing": FLEX_THEME["spacing"]["item_gap"],
-            "backgroundColor": _color("surface"),
-            "contents": body,
-        },
-        "styles": {
-            "body": {"backgroundColor": _color("background")},
-            "footer": {"backgroundColor": _color("surface")},
-        },
-    }
-
-
 def _route_card(
     route_key: str,
     arrivals: list[dict],
     stop_name: str,
     direction_name: str,
-    updated_at: str,
     now: datetime,
     lang: str = "zh",
+    *,
+    show_countdown: bool = True,
 ) -> dict:
     labels = CARD_ROUTE_LABEL_EN if lang == "en" else CARD_ROUTE_LABEL
     label = labels.get(route_key, UNKNOWN_LABEL_EN if lang == "en" else UNKNOWN_LABEL)
     first, rest = arrivals[0], arrivals[1:]
-    countdown = countdown_text(_minutes_until(first["arrive_time"], now), lang)
 
     fare, note = split_note(first.get("description"))
-    details = [
-        text(
-            tr(
-                lang,
-                f"{short_stop(first['dep_stop'])} {first['dep_time']} 發車",
-                f"Departs {short_stop(first['dep_stop'], lang)} at {first['dep_time']}",
-            )
-        ),
-    ]
+    origin = short_stop(first["dep_stop"], lang)
+    departure = tr(lang, f"{origin}發車", f"Departs {origin}")
+    # 左欄交代是哪一站的時間，右欄只放時刻。起站名稱可延伸，後續到站預留三班。
+    timetable = [_separator(), table_row((departure, first["dep_time"]), (3, 1))]
     if rest:
-        details.append(
-            text(
-                tr(lang, "後續到站 ", "Later arrivals ")
-                + " · ".join(item["arrive_time"] for item in rest[:3]),
-                color="muted",
-            )
+        later = "\u2002".join(item["arrive_time"] for item in rest[:3])
+        timetable.extend(
+            [
+                _separator(),
+                table_row((tr(lang, "本站後續到站", "Later arrivals"), later), (2, 3)),
+            ]
         )
-    if note:
-        details.append(text(note, size="caption", color="muted"))
-    if first.get("stops"):
-        details += [_separator(), stops_line(first["stops"], stop_name, lang)]
+    if first.get("stops") or note:
+        timetable.append(_separator())
 
-    return transit_result_card(
-        label,
-        tr(
-            lang,
-            f"{stop_name} · {direction_name} · {updated_at} 更新",
-            f"{short_stop(stop_name, lang)} · {direction_name} · updated {updated_at}",
-        ),
-        tr(
-            lang,
-            f"預計 {first['arrive_time']} 到站",
-            f"Arrives at {first['arrive_time']}",
-        ),
-        f"{countdown} · "
-        + (BUS_TYPE_NAMES_EN if lang == "en" else BUS_TYPE_NAMES).get(
-            first.get("bus_type"), tr(lang, "校園公車", "Campus shuttle")
-        ),
-        details=[
-            text(tr(lang, "依班表推估", "Based on schedule"), size="caption", color="muted"),
-            *details,
-        ],
-        route_key=route_key,
-        badge=fare_badge(fare, lang) if fare else None,
+    route = FLEX_THEME["routes"].get(route_key)
+    ink = route["ink"] if route else _color("muted")
+    primary = tr(lang, f"預計 {first['arrive_time']} 到站", f"Arrives at {first['arrive_time']}")
+    vehicle = (BUS_TYPE_NAMES_EN if lang == "en" else BUS_TYPE_NAMES).get(
+        first.get("bus_type"), tr(lang, "校園公車", "Campus shuttle")
     )
+    secondary = vehicle
+    if show_countdown:
+        countdown = countdown_text(_minutes_until(first["arrive_time"], now), lang)
+        secondary = f"{countdown} · {vehicle}"
+    body = [
+        {**text(primary, size="arrival", weight="bold"), "color": ink},
+        text(secondary, size="value"),
+    ]
+    if fare:
+        body.append(fare_badge(fare, lang))
+    body.append({"type": "box", "layout": "vertical", "contents": timetable})
+    if note:
+        body.append(text(note, size="caption", color="muted"))
+    if first.get("stops"):
+        body.append(stops_line(first["stops"], stop_name, lang))
+    station = short_stop(stop_name, lang) if lang == "en" else stop_name
+    estimate = tr(lang, "依班表推估", "Based on schedule")
+    card = result_card(label, body, subtitle=f"{station} · {direction_name} · {estimate}")
+    card["header"]["contents"][0]["color"] = ink
+    return card
 
 
 def bus_arrival_carousel(
@@ -414,6 +325,7 @@ def bus_arrival_carousel(
     now: datetime | None = None,
     *,
     lang: str = "zh",
+    show_countdown: bool = True,
 ) -> dict:
     """依路線分組，紅綠藍各一張。該站沒有的線不出現，所以張數是 1~3 不是固定 3。"""
     moment = now or datetime.now(TZ)
@@ -424,9 +336,16 @@ def bus_arrival_carousel(
     for items in grouped.values():
         items.sort(key=lambda item: item["arrive_time"])
 
-    updated_at = moment.strftime("%H:%M")
     cards = [
-        _route_card(key, grouped[key], stop_name, direction_name, updated_at, moment, lang)
+        _route_card(
+            key,
+            grouped[key],
+            stop_name,
+            direction_name,
+            moment,
+            lang,
+            show_countdown=show_countdown,
+        )
         for key in (*ROUTE_ORDER, UNKNOWN_ROUTE)
         if grouped.get(key)
     ]
@@ -463,39 +382,24 @@ def no_bus_bubble(
         f"{short_stop(stop_name, lang)} · {direction_name}",
     )
 
-    return {
-        "type": "bubble",
-        "size": FLEX_THEME["components"]["notice_size"],
-        "header": {
-            "type": "box",
-            "layout": "vertical",
-            "paddingAll": FLEX_THEME["spacing"]["header"],
-            "backgroundColor": _color("tint"),
-            "contents": [text(subtitle, size="caption", color="muted")],
-        },
-        "body": {
-            "type": "box",
-            "layout": "vertical",
-            "paddingAll": FLEX_THEME["spacing"]["body"],
-            "spacing": FLEX_THEME["spacing"]["item_gap"],
-            "backgroundColor": _color("surface"),
-            "contents": rows,
-        },
-        "footer": _action_footer(
+    card = bubble(
+        subtitle,
+        rows,
+        [
             action_data(
                 "shuttle.stops",
                 tr(lang, "換一個站看看", "Choose another stop"),
                 lang=lang,
                 direction=direction,
                 **(filters or {}),
-            ),
-            _color("brand"),
-        ),
-        "styles": {
-            "body": {"backgroundColor": _color("background")},
-            "footer": {"backgroundColor": _color("surface")},
-        },
-    }
+            )
+        ],
+        size=FLEX_THEME["components"]["notice_size"],
+        emphasize_first_action=False,
+    )
+    card["header"]["contents"] = [text(subtitle, size="caption", color="muted")]
+    card["body"]["spacing"] = FLEX_THEME["spacing"]["item_gap"]
+    return card
 
 
 def _first_per_route(arrivals: list[dict], limit: int) -> list[dict]:
@@ -565,7 +469,9 @@ def bus_reply(
                 filters=filters,
                 lang=lang,
             )
-        return bus_arrival_carousel(runnable, stop_name, direction_name, moment, lang=lang)
+        return bus_arrival_carousel(
+            runnable, stop_name, direction_name, moment, lang=lang, show_countdown=today_only
+        )
 
     state = service_state(first_time, last_time, moment)
     if state == "before_first":
@@ -601,7 +507,7 @@ def menu_postback(lang, zh, en, key):
 
 def shuttle_resources(lang):
     return [
-        menu_postback(lang, "接駁車公告", "Shuttle notices", "shuttle.notices"),
+        menu_postback(lang, "校巴公告", "Shuttle notices", "shuttle.notices"),
         menu_postback(lang, "校本部路線圖", "Main campus routes", "shuttle.main_map"),
         menu_postback(lang, "南大專車路線圖", "Nanda shuttle map", "shuttle.nanda_map"),
         {
@@ -616,15 +522,15 @@ def bus_menu_bubble(*, expanded: bool = False, lang: str = "zh") -> dict:
     if expanded:
         title = tr(lang, "校園交通", "Transport")
         actions = [
-            menu_postback(lang, "校園接駁車", "Campus Shuttle", "transport.shuttle"),
+            menu_postback(lang, "校園公車", "Campus Shuttle", "transport.shuttle"),
             menu_postback(lang, "新竹市公車", "Hsinchu City Bus", "transport.city"),
             menu_postback(lang, "豪泰客運 2011", "Howtai 2011", "transport.coach"),
             menu_postback(lang, "YouBike", "YouBike", "transport.bike"),
         ]
     else:
-        title = tr(lang, "校園接駁車", "Campus Shuttle")
+        title = tr(lang, "校園公車", "Campus Shuttle")
         actions = [
-            menu_postback(lang, "動態查詢", "Shuttle arrivals", "transport.shuttle"),
+            menu_postback(lang, "查校巴到站", "Shuttle arrivals", "transport.shuttle"),
             *shuttle_resources(lang),
         ]
     return bubble(title, [button(action, primary=i == 0) for i, action in enumerate(actions)])
@@ -640,7 +546,7 @@ def direction_title(lang: str = "zh") -> str:
 
 
 # 校方班表只分平日／假日，沒有行事曆：國定假日會照平日班表顯示
-HOLIDAY_NOTE = "國定假日與連假的班次以學校公告為準，可在公車選單的「最新資訊」查看。"
+HOLIDAY_NOTE = "國定假日與連假請以學校公告為準，點「校巴公告」查看。"
 HOLIDAY_NOTE_EN = (
     "On national or consecutive holidays, follow school notices instead of the regular timetable."
 )

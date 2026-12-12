@@ -4,7 +4,7 @@ from linebot.v3.messaging import FlexContainer, FlexMessage, QuickReply
 
 from src.core.locale import tr, ui
 
-from .flex_theme import FLEX_THEME, bubble, button, text
+from .flex_theme import FLEX_THEME, bubble, button, result_card, table_row, text
 
 
 def website(label: str, url: str) -> dict:
@@ -57,39 +57,13 @@ def transport_disabled():
 def _table_card(title, rows, *, note="", heading="", columns=(), widths=(3, 2)) -> dict:
     """一張表格卡。所有列共用同一組欄寬。"""
     contents = []
-    if heading:
-        contents.append(text(heading, weight="bold"))
     for index, cells in enumerate(([columns] if columns else []) + rows):
         if index:
             contents.append({"type": "separator", "color": FLEX_THEME["colors"]["line"]})
-        contents.append(
-            {
-                "type": "box",
-                "layout": "horizontal",
-                "spacing": "sm",
-                # 同一號公車的兩個方向會連著出現，沒有上下留白時兩列會黏在一起。
-                "paddingTop": FLEX_THEME["spacing"]["table_row"],
-                "paddingBottom": FLEX_THEME["spacing"]["table_row"],
-                "contents": [
-                    text(
-                        str(cell),
-                        flex=width,
-                        size="caption" if columns and not index else "body",
-                        # 第一欄是名稱靠左，其餘都是數值 —— 一律靠右才會對齊成一直行，
-                        # 也不會讓兩個數字被撐開到卡片兩端。
-                        align="start" if i == 0 else "end",
-                    )
-                    for i, (cell, width) in enumerate(zip(cells, widths, strict=True))
-                ],
-            }
-        )
+        contents.append(table_row(cells, widths, heading=bool(columns) and index == 0))
     if note:
         contents.append(text(note, size="caption", color="muted"))
-    card = bubble(title, contents)
-    # 表格本身留白底，標題仍用主題色 —— 其餘每一張卡都是這樣，而且輪播時
-    # 色塊比陰影更能讓人看出一張卡到哪裡結束。
-    card["styles"]["body"]["backgroundColor"] = FLEX_THEME["colors"]["surface"]
-    return card
+    return result_card(title, contents, subtitle=heading, table=True)
 
 
 def grouped_arrivals(title, groups, *, actions, note=""):
@@ -103,27 +77,18 @@ def grouped_arrivals(title, groups, *, actions, note=""):
     for index, (route, arrivals) in enumerate(groups):
         if index:
             contents.append({"type": "separator", "color": FLEX_THEME["colors"]["line"]})
-        contents.append(text(route, weight="bold", margin="md" if index else "none"))
-        for destination, value in arrivals:
-            contents.append(
-                {
-                    "type": "box",
-                    "layout": "horizontal",
-                    "spacing": "sm",
-                    "paddingTop": FLEX_THEME["spacing"]["row"],
-                    "paddingBottom": FLEX_THEME["spacing"]["row"],
-                    # 縮排讓方向明顯屬於上面那個號碼。
-                    "paddingStart": FLEX_THEME["spacing"]["inset"],
-                    "contents": [
-                        text(destination, flex=5, color="muted"),
-                        text(value, flex=3, align="end"),
-                    ],
-                }
+        contents.append(
+            text(
+                route, weight="bold", margin=FLEX_THEME["spacing"]["item_gap"] if index else "none"
             )
+        )
+        for destination, value in arrivals:
+            row = table_row((destination, value), (5, 3))
+            row["paddingStart"] = FLEX_THEME["spacing"]["inset"]
+            contents.append(row)
     if note:
         contents.append(text(note, size="caption", color="muted"))
-    card = bubble(title, contents)
-    card["styles"]["body"]["backgroundColor"] = FLEX_THEME["colors"]["surface"]
+    card = result_card(title, contents, table=True)
     return [
         FlexMessage(
             alt_text=title,

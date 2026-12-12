@@ -27,13 +27,23 @@ class Element {
   append(...children) { this.children.push(...children); }
   setAttribute(key, value) { this.attributes[key] = value; }
   addEventListener(name, handler) { this.events[name] = handler; }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  scrollIntoView() {}
   focus() { this.focused = true; }
   select() { this.selected = true; }
 }
 
-function setup(clipboard) {
+function setup(clipboard, previewContents = contents) {
   const gallery = new Element("div");
   const fields = { gallery, "sample-picker": new Element("select"), "action-detail": new Element("p") };
+  fields.inspector = new Element("dialog");
+  fields["next-sample"] = new Element("button");
+  fields["locale-picker"] = new Element("select");
+  fields["locale-picker"].value = "zh";
+  fields["intro-only"] = new Element("input");
+  fields["sample-count"] = new Element("span");
+  fields["sample-picker"].value = "all";
   const warnings = [];
   vm.runInNewContext(script, {
     document: {
@@ -42,20 +52,19 @@ function setup(clipboard) {
     },
     window: {
       FLEX_PREVIEW: [{
-        id: "sample", title: "Sample", description: "Example",
-        messages: [{ type: "flex", altText: "Sample", contents }],
+        id: "sample", lang: "zh", title: "Sample", description: "Example",
+        messages: [{ type: "text", text: "本汪幫你找到了！" }, { type: "flex", altText: "Sample", contents: previewContents }],
       }],
       addEventListener() {},
     },
     navigator: { clipboard },
     URL: { createObjectURL: () => "blob:preview", revokeObjectURL() {} },
-    Blob,
+    URLSearchParams, Blob,
     console: { warn: (...args) => warnings.push(args) },
   });
-  const message = gallery.children[0].children[2].children[0];
-  const [tools, fallback] = message.children;
+  const [tools, fallback] = gallery.children[0].children[3].children;
   const [copy, feedback] = tools.children;
-  return { copy, feedback, fallback, warnings };
+  return { copy, feedback, fallback, warnings, fields };
 }
 
 test("generated data expands repeated subtrees without sharing mutable objects", () => {
@@ -63,8 +72,8 @@ test("generated data expands repeated subtrees without sharing mutable objects",
   vm.runInNewContext(dataScript, context);
   const samples = context.window.FLEX_PREVIEW;
   assert.ok(samples.length > 2);
-  const first = samples[0].messages[0].contents;
-  const second = samples[1].messages[0].contents;
+  const first = samples.find((s) => s.id === "ai").messages[0].contents;
+  const second = samples.find((s) => s.id === "ai-en").messages[0].contents;
   assert.deepEqual(JSON.parse(JSON.stringify(first.styles)), JSON.parse(JSON.stringify(second.styles)));
   assert.notEqual(first.styles, second.styles);
   assert.notEqual(first.styles.body, second.styles.body);
@@ -107,4 +116,43 @@ test("missing Clipboard API provides the same explicit manual fallback", async (
   assert.equal(state.fallback.hidden, false);
   assert.deepEqual(JSON.parse(state.fallback.value), contents);
   assert.match(state.feedback.textContent, /無法自動複製/);
+});
+
+test("the intro is a separate bubble before Flex and responds to preview filters", () => {
+  const { fields } = setup();
+  const section = fields.gallery.children[0];
+  const [intro, card] = section.children[2].children;
+  assert.equal(intro.children[0].textContent, "本汪幫你找到了！");
+  assert.equal(card.children[0].children[0].className, "flex-bubble");
+  fields["intro-only"].checked = true;
+  fields["intro-only"].events.change();
+  assert.equal(fields.gallery.dataset.mode, "intro");
+  assert.equal(section.hidden, false);
+  fields["locale-picker"].value = "en";
+  fields["locale-picker"].events.change();
+  assert.equal(section.hidden, true);
+});
+
+test("onboarding buttons preview the next sample in the chosen language", () => {
+  for (const [data, expected] of [
+    ["v=1&a=onboarding.start&lang=en", "quest"],
+    ["v=1&a=onboarding.task&n=library&done=bus&lang=en", "quest-library"],
+  ]) {
+    const { fields } = setup(undefined, {
+      type: "bubble",
+      body: {
+        type: "box", layout: "vertical",
+        contents: [{ type: "button", action: { type: "postback", label: "Next", data } }],
+      },
+    });
+    const card = fields.gallery.children[0].children[2].children[1].children[0].children[0];
+    card.children[0].children[0].events.click();
+    assert.equal(fields.inspector.open, true);
+    assert.ok(fields["action-detail"].textContent.includes(data));
+    assert.equal(fields["next-sample"].hidden, false);
+    fields["next-sample"].onclick();
+    assert.equal(fields.inspector.open, false);
+    assert.equal(fields["locale-picker"].value, "en");
+    assert.equal(fields["sample-picker"].value, expected);
+  }
 });

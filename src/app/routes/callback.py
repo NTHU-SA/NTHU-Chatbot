@@ -338,7 +338,7 @@ async def handle_follow(event: FollowEvent, state, writes):
     """
     處理追蹤事件（加入好友事件）。
 
-    送新手任務的第一則：問候加一張任務卡。進度不存，編在按鈕裡。
+    送出雙語自我介紹和語言選擇卡。
     """
     count(state, writes, FOLLOW)
     display_name = await _display_name(state, event)

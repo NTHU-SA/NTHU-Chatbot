@@ -67,6 +67,7 @@ def bus_view(row: dict, lang: str, kind: str, now: datetime) -> dict:
         "heading": heading,
         "primary": primary,
         "stamp": stamp,
+        "result_stamp": stamp if status in STATUS or sort_key < float("inf") else None,
         "has_status": stamp is not None and status in STATUS,
         "sort_key": sort_key,
     }
@@ -111,14 +112,6 @@ def best_view(views):
         ),
         default=None,
     )
-
-
-def updated(stamps, lang):
-    stamps = [stamp for stamp in stamps if stamp]
-    if not stamps:
-        return "TDX"
-    time = min(stamps).astimezone(TZ).strftime("%H:%M")
-    return tr(lang, f"{time} 更新 · TDX", f"Updated {time} · TDX")
 
 
 def coach_stop_rows(rows: list[dict], direction: int, lang: str, now: datetime) -> list[tuple]:

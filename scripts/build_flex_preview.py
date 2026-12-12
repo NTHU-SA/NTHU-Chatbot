@@ -14,508 +14,408 @@ sys.path.insert(0, str(ROOT))
 from linebot.v3.messaging import FlexContainer, FlexMessage  # noqa: E402
 
 from src.app.handlers.command_handler import command_handler  # noqa: E402
-from src.core.locale import current_locale  # noqa: E402
+from src.app.handlers.postbacks import decode  # noqa: E402
+from src.core.locale import current_locale, ui  # noqa: E402
 from src.infrastructure.transport.tdx import TransportUnavailable  # noqa: E402
 from src.modules import dining  # noqa: E402
+from src.modules import help as help_module  # noqa: E402
 from src.modules.bus import bus, transport  # noqa: E402
 from src.modules.library import library  # noqa: E402
-from src.utils import announcecrawler  # noqa: E402
+from src.utils import nthuapi  # noqa: E402
 from templates.messages import help_message, open_web_chat, system_message  # noqa: E402
 from templates.messages.bus_message import no_bus_bubble  # noqa: E402
-from templates.messages.friend_message import friend_message  # noqa: E402
-from templates.messages.onboarding_message import progress_message  # noqa: E402
+from templates.messages.onboarding_message import welcome_messages  # noqa: E402
 
 OUTPUT = ROOT / "frontend" / "flex-preview-data.js"
 PREVIEW_LIFF_ID = "0000000000-preview"
 
 
-def _bus_schedule(stop: str, arrive_time: str, **departure) -> dict:
+NOW = datetime(2026, 12, 8, 12, 0, tzinfo=transport.TZ)
+
+
+class PreviewClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return NOW.astimezone(tz) if tz else NOW.replace(tzinfo=None)
+
+
+def shuttle(line, minute, note="", vehicle="large-sized_bus"):
     return {
-        "arrive_time": arrive_time,
-        "dep_info": departure,
-        "stops_time": [{"stop": stop, "arrive_time": arrive_time}],
+        "arrive_time": f"12:{minute:02d}",
+        "dep_info": {
+            "line": line,
+            "time": f"12:{minute-5:02d}",
+            "dep_stop": "北校門口",
+            "description": note,
+            "bus_type": vehicle,
+        },
+        "stops_time": [{"stop": name} for name in ("北校門口", "綜二館", "台積館")],
     }
 
 
+def bike_data():
+    stations, counts = [], []
+    for uid, bikes, docks in [("north", 0, 8), ("snackbar", 9, 5), ("delta", 4, 2)]:
+        name = transport.BIKE_STOPS[uid][0]
+        stations.append({"StationUID": uid, "StationName": {"Zh_tw": f"YouBike2.0_{name}"}})
+        counts.append(
+            {
+                "StationUID": uid,
+                "ServiceStatus": 1,
+                "AvailableRentBikes": bikes,
+                "AvailableReturnBikes": docks,
+                "UpdateTime": NOW.isoformat(),
+            }
+        )
+    return stations, counts
+
+
+def coach_data():
+    coach_stops = {
+        1: [
+            ("新竹轉運站", "Hsinchu Bus Station"),
+            ("馬偕醫院", "MacKay Hospital"),
+            ("清華大學", "NTHU"),
+            ("陽明交大光復路", "NYCU Guangfu Road"),
+            ("臺北轉運站", "Taipei Bus Station"),
+        ],
+        0: [
+            ("臺北轉運站", "Taipei Bus Station"),
+            ("酒泉重慶路口", "Jiuquan–Chongqing Intersection"),
+            ("陽明交大光復路", "NYCU Guangfu Road"),
+            ("清華大學", "NTHU"),
+            ("馬偕醫院", "MacKay Hospital"),
+            ("新竹轉運站", "Hsinchu Bus Station"),
+        ],
+    }
+    return [
+        {
+            "StopUID": f"{direction}-{sequence}",
+            "StopSequence": sequence,
+            "StopName": {"Zh_tw": zh, "En": en},
+            "Direction": direction,
+            "StopStatus": 0,
+            "EstimateTime": seconds,
+            "SrcUpdateTime": NOW.isoformat(),
+        }
+        for direction, stop_names in coach_stops.items()
+        for sequence, ((zh, en), seconds) in enumerate(
+            zip(stop_names, (720, 540, 360, 180, 60, 0), strict=False), start=1
+        )
+    ]
+
+
 async def build_samples() -> list[dict]:
+    samples = []
+    for lang in ("zh", "en"):
+        token = current_locale.set(lang)
+        try:
+            with (
+                patch.object(bus, "datetime", PreviewClock),
+                patch.object(transport, "datetime", PreviewClock),
+                patch.object(library, "datetime", PreviewClock),
+                patch.object(bus, "transport_enabled", return_value=True),
+                patch.object(transport, "transport_enabled", return_value=True),
+                patch.object(bus, "_day_bounds", AsyncMock(return_value=("07:00", "22:00"))),
+                patch.object(dining, "_get_today_day_of_week", return_value="weekday"),
+            ):
+                samples.extend(await language_samples(lang))
+        finally:
+            current_locale.reset(token)
+    return samples
+
+
+async def language_samples(lang):
     samples = []
 
     def add(key, title, description, messages):
         samples.append(
             {
-                "id": key,
+                "id": key if lang == "zh" else f"{key}-en",
+                "lang": lang,
                 "title": title,
                 "description": description,
-                "messages": [message.to_dict() for message in messages if message.type == "flex"],
+                "messages": [m.to_dict() for m in messages],
             }
         )
 
-    for lang in ("zh", "en"):
-        token = current_locale.set(lang)
-        try:
-            add(
-                "ai" if lang == "zh" else "ai-en",
-                "AI 網頁對話" if lang == "zh" else "Open web chat",
-                "示例 LIFF ID 保留語言、問題與對話參數。",
-                [
-                    open_web_chat(
-                        PREVIEW_LIFF_ID,
-                        "明天早上從校本部到南大，要在哪裡搭校巴？",
-                        session_key="preview",
-                    )
-                ],
-            )
-            add(
-                "quest" if lang == "zh" else "quest-en",
-                "新手任務進度" if lang == "zh" else "Getting started checklist",
-                "已完成第一項。下一個任務的 payload 保留語言與進度。",
-                [progress_message({"bus"})],
-            )
-            entries = [
-                {"title": f"圖書館公告（示範）{i}", "pubDate": "2026-10-04"} for i in range(11)
-            ]
-            with patch.object(library.nthuapi, "get", AsyncMock(return_value=entries)):
-                for page in (1, 2):
-                    add(
-                        f"news-{lang}-{page}",
-                        (
-                            f"圖書館消息 · 第 {page} 頁"
-                            if lang == "zh"
-                            else f"Library news · Page {page}"
-                        ),
-                        "公告標題保留來源原文，分頁控制使用目前語言。",
-                        await command_handler.process_message(
-                            f"@圖書館/rss type=news page={page}", "preview"
-                        ),
-                    )
-            with (
-                patch.object(transport, "transport_enabled", return_value=True),
-                patch.object(
-                    transport.tdx, "bus_arrivals", AsyncMock(side_effect=TransportUnavailable)
-                ),
-            ):
-                add(
-                    f"transport-city-error-{lang}",
-                    "市公車連線異常" if lang == "zh" else "City bus unavailable",
-                    "即時服務中斷時，仍可更新、選擇備援路線或返回站點選單。",
-                    await command_handler.process_message(
-                        "@公車/交通市公車 stop=nanda direction=0", "preview"
-                    ),
-                )
-        finally:
-            current_locale.reset(token)
+    async def command(key, title, description, query, data=None):
+        with patch.object(nthuapi, "get", AsyncMock(return_value=data)):
+            messages = await command_handler.process_message(query, "preview")
+        add(key, title, description, messages)
+
+    async def notice(key, title, board, article, query):
+        await command(
+            key,
+            title,
+            "只採用這批公告中可確認的最新發布日期。",
+            query,
+            [
+                {
+                    "title": board,
+                    "language": "zh-tw",
+                    "articles": [
+                        {"title": article, "date": "2026-12-07", "link": "https://www.nthu.edu.tw/"}
+                    ],
+                }
+            ],
+        )
+
+    await notice("jobs", "校內工讀", "校內徵才", "圖書館招募寒假工讀生", "@公佈欄/清華校內工讀")
+    schedules = [
+        shuttle("main_red", 10),
+        shuttle("main_red", 25),
+        shuttle("main_red", 40),
+        shuttle("main_red", 55),
+        shuttle("main_green", 15, "經人社院", "middle-sized_bus"),
+        shuttle("nanda_route_1", 20, "搭乘需付費", "route_83"),
+    ]
+    query = "@公車/校巴到站 stop=general2 direction=up"
+    await command("bus", "校巴到站", "每條線一張卡，時間依班表推估。", query, schedules)
+    with patch.object(transport.tdx, "bus_arrivals", AsyncMock(return_value=coach_data())):
+        await command(
+            "transport-coach",
+            "豪泰客運 2011",
+            "左右滑看兩個方向，各站顯示下一班。",
+            "@公車/交通客運",
+        )
+
+    welcome = welcome_messages(None)
+    add("welcome", "加入好友 · 選擇語言", "雙語自介後，選擇繁體中文或 English。", welcome)
+    spaces = [
+        {
+            "zonename": "總館 · 個人研究小間",
+            "zonename_en": "Main Library · Study rooms",
+            "count": 12,
+        },
+        {"zonename": "總館 · 團體討論室", "zonename_en": "Main Library · Group rooms", "count": 0},
+        {"zonename": "人社分館 · 閱讀區", "zonename_en": "Humanities · Reading area", "count": 8},
+        {
+            "zonename": "南大分館 · 團體視聽室（長名稱示例）",
+            "zonename_en": "Nanda Campus · Audiovisual rooms",
+            "count": 3,
+        },
+    ]
+    await command("library", "圖書館空間", "顯示查詢時間，長名稱換行。", "@圖書館/空間狀況", spaces)
+
+    city = [
+        {
+            "RouteName": {"Zh_tw": number},
+            "Direction": direction,
+            "StopStatus": 0,
+            "DestinationStopName": {"Zh_tw": zh, "En": en},
+            "EstimateTime": seconds,
+            "SrcUpdateTime": NOW.isoformat(),
+        }
+        for number, direction, zh, en, seconds in [
+            ("83", 0, "清大南大校區", "Nanda Campus", 180),
+            ("83", 1, "清大北校門", "North Gate", 420),
+            ("72", 0, "火車站", "Train Station", 540),
+        ]
+    ]
+    with patch.object(transport.tdx, "bus_arrivals", AsyncMock(return_value=city)):
+        await command(
+            "transport-city",
+            "新竹市公車",
+            "同一路線的兩個方向放在一起。",
+            "@公車/交通市公車 stop=nanda",
+        )
+        await command(
+            "city-routes",
+            "市公車路線選擇",
+            "保留站點和方向。",
+            "@公車/交通市公車 stop=nanda choose=1",
+        )
+    with patch.object(transport.tdx, "bikes", AsyncMock(return_value=bike_data())):
+        await command(
+            "transport-bike", "YouBike", "比較四站可借與可還，區分 0 和缺值。", "@公車/交通YouBike"
+        )
+    await notice("arts", "藝文活動", "藝文活動", "校園秋季室內樂音樂會", "@公佈欄/清華藝文活動")
+    await notice(
+        "announcements",
+        "校巴公告",
+        "校園公車暨巡迴公車公告",
+        "期末考週校巴班次調整",
+        "@公車/校巴公告",
+    )
+
+    entries = [{"title": f"圖書館公告（示範）{i+1}", "pubDate": "2026-12-07"} for i in range(11)]
+    for page in (1, 2):
+        await command(
+            f"news-{page}",
+            f"圖書館消息 · 第 {page} 頁",
+            "每頁開場一次，分頁卡緊接在消息後方。",
+            f"@圖書館/rss type=news page={page}",
+            entries,
+        )
+    restaurants = [
+        {
+            "building": "水木生活中心",
+            "building_en": "Shui Mu Center",
+            "restaurants": [
+                {
+                    "area": "水木生活中心",
+                    "area_en": "Shui Mu Center",
+                    "name": "示範餐廳",
+                    "name_en": "Sample Cafe",
+                    "note": "供應早午餐",
+                    "phone": "03-571-5131",
+                    "image": None,
+                    "schedule": {
+                        "weekday": "09:00–19:00",
+                        "saturday": "10:00–18:00",
+                        "sunday": "11:00–17:00",
+                    },
+                }
+            ],
+        }
+    ]
+    await command("random", "隨機推薦", "可再選一家或回選單。", "@學生餐廳/隨機餐廳", restaurants)
+    await command(
+        "building",
+        "建築餐廳",
+        "開場使用選取的建築名稱。",
+        "@學生餐廳/建築餐廳 building_name=水木生活中心",
+        restaurants,
+    )
+    for day, label in (
+        ("saturday", "週六"),
+        ("sunday", "週日"),
+        ("weekday", "平日"),
+        ("today", "今天"),
+    ):
+        await command(
+            f"dining-{day}",
+            f"{label}營業餐廳",
+            "依指定日期顯示營業時間。",
+            f"@學生餐廳/週末餐廳 schedule={day}",
+            restaurants,
+        )
+
+    language = next(
+        decode(choice.action.data)
+        for choice in welcome[1].contents.body.contents[0].contents
+        if decode(choice.action.data).lang == lang
+    )
+    flow = await command_handler.process_message(language, "preview")
+    add("quest", "新手任務 · 開始", "依選定語言介紹三個任務。", flow)
+    for key, label in [("bus", "校巴"), ("library", "圖書館空間"), ("dining", "學生餐廳與稱號")]:
+        task = decode(flow[-1].contents.footer.contents[0].action.data)
+        with patch.object(nthuapi, "get", AsyncMock(return_value=spaces)):
+            flow = await command_handler.process_message(task, "preview")
+        add(
+            f"quest-{key}",
+            f"新手任務 · {label}",
+            "透過上一張卡片的按鈕執行，快速回覆在最後一則。",
+            flow,
+        )
+    await command(
+        "friends", "加入與分享", "分享前由使用者選擇好友並確認。", "@神奇海螺/分享清華校園情報員"
+    )
     add(
-        "friends",
-        "加入與分享",
-        "不依賴外部 QR 圖。兩個按鈕分別負責加好友與分享邀請文字。",
-        [friend_message()],
+        "ai",
+        "AI 網頁對話",
+        "示例 LIFF ID 保留語言、問題與對話參數。",
+        [
+            open_web_chat(
+                PREVIEW_LIFF_ID,
+                ui(
+                    "明天早上從校本部到南大，要在哪裡搭校巴？",
+                    "Where can I catch the shuttle to Nanda Campus?",
+                ),
+                session_key="preview",
+            )
+        ],
+    )
+    add(
+        "help",
+        "使用說明",
+        "提問、指令與提醒。",
+        [help_message(help_module.visible_prefixes(), PREVIEW_LIFF_ID)],
     )
     add(
         "bus-menu",
-        "公車選單",
-        "五個選項收在一張卡，不必左右滑；最後一項會跳出 LINE。",
+        "校巴選單",
+        "未啟用校外交通時的入口。",
         bus.bus_menu(SimpleNamespace(params={}), expanded=False),
     )
-    with (
-        patch.object(transport, "transport_enabled", return_value=True),
-        patch.object(bus, "transport_enabled", return_value=True),
-    ):
-        add(
-            "transport-entry",
-            "交通資訊入口",
-            "從既有公車選單進入四項交通查詢。",
-            bus.bus_menu(SimpleNamespace(params={}), expanded=True),
-        )
-        for lang in ("zh", "en"):
-            add(
-                f"transport-{lang}",
-                "交通資訊" if lang == "zh" else "Transport",
-                "四個主要入口，中英文操作層級一致。",
-                await command_handler.process_message(f"@公車/交通 lang={lang}", "preview"),
-            )
-        transport_now = datetime(2026, 12, 8, 12, 0, tzinfo=transport.TZ)
-        with (
-            patch.object(
-                transport.tdx,
-                "bikes",
-                new=AsyncMock(
-                    return_value=(
-                        [
-                            {"StationUID": "preview", "StationName": {"Zh_tw": "清華大學(北校門)"}},
-                            {
-                                "StationUID": "snackbar",
-                                "StationName": {"Zh_tw": "清華大學(小吃部)"},
-                            },
-                            {"StationUID": "delta", "StationName": {"Zh_tw": "清華大學(台達館)"}},
-                        ],
-                        [
-                            {
-                                "StationUID": "preview",
-                                "ServiceStatus": 1,
-                                "AvailableRentBikes": 0,
-                                "AvailableReturnBikes": 8,
-                                "UpdateTime": transport_now.isoformat(),
-                            },
-                            {
-                                "StationUID": "snackbar",
-                                "ServiceStatus": 1,
-                                "AvailableRentBikes": 9,
-                                "AvailableReturnBikes": 5,
-                                "UpdateTime": transport_now.isoformat(),
-                            },
-                            {
-                                "StationUID": "delta",
-                                "ServiceStatus": 1,
-                                "AvailableRentBikes": 4,
-                                "AvailableReturnBikes": 2,
-                                "UpdateTime": transport_now.isoformat(),
-                            },
-                        ],
-                    )
-                ),
-            ),
-            patch.object(transport, "datetime") as clock,
-        ):
-            clock.now.return_value = transport_now
-            add(
-                "transport-bike",
-                "YouBike 四站",
-                "同卡比較四站可借、可還及資料缺漏。",
-                await command_handler.process_message("@公車/交通YouBike lang=en", "preview"),
-            )
-        with (
-            patch.object(
-                transport.tdx,
-                "bus_arrivals",
-                new=AsyncMock(
-                    return_value=[
-                        {
-                            "RouteName": {"Zh_tw": "83", "En": "83"},
-                            "Direction": 0,
-                            "StopStatus": 0,
-                            "EstimateTime": 180,
-                            "SrcUpdateTime": transport_now.isoformat(),
-                        },
-                        {
-                            "RouteName": {"Zh_tw": "72", "En": "72"},
-                            "Direction": 0,
-                            "StopStatus": 1,
-                            "SrcUpdateTime": transport_now.isoformat(),
-                        },
-                    ]
-                ),
-            ),
-            patch.object(transport, "datetime") as clock,
-        ):
-            clock.now.return_value = transport_now
-            add(
-                "transport-city",
-                "新竹市公車 · TDX",
-                "依 ETA 排序的市公車路線與方向。",
-                await command_handler.process_message(
-                    "@公車/交通市公車 lang=en stop=nanda direction=0", "preview"
-                ),
-            )
-        coach_stops = {
-            1: [
-                ("新竹轉運站", "Hsinchu Bus Station"),
-                ("馬偕醫院", "MacKay Hospital"),
-                ("清華大學", "NTHU"),
-                ("陽明交大光復路", "NYCU Guangfu Road"),
-                ("臺北轉運站", "Taipei Bus Station"),
-            ],
-            0: [
-                ("臺北轉運站", "Taipei Bus Station"),
-                ("酒泉重慶路口", "Jiuquan–Chongqing Intersection"),
-                ("陽明交大光復路", "NYCU Guangfu Road"),
-                ("清華大學", "NTHU"),
-                ("馬偕醫院", "MacKay Hospital"),
-                ("新竹轉運站", "Hsinchu Bus Station"),
-            ],
-        }
-        arrivals = [
-            {
-                "StopUID": f"{direction}-{sequence}",
-                "StopSequence": sequence,
-                "StopName": {"Zh_tw": zh, "En": en},
-                "Direction": direction,
-                "StopStatus": 0,
-                "EstimateTime": seconds,
-                "SrcUpdateTime": transport_now.isoformat(),
-            }
-            for direction, stop_names in coach_stops.items()
-            for sequence, ((zh, en), seconds) in enumerate(
-                zip(stop_names, (720, 540, 360, 180, 60, 0), strict=False), start=1
-            )
-        ]
-        for direction, lang in (("1", "en"), ("0", "zh")):
-            with (
-                patch.object(transport.tdx, "bus_arrivals", AsyncMock(return_value=arrivals)),
-                patch.object(transport, "datetime") as clock,
-            ):
-                clock.now.return_value = transport_now
-                add(
-                    f"transport-coach-{direction}",
-                    "豪泰 · " + ("往臺北" if direction == "1" else "往新竹"),
-                    "主線全部站，各站獨立顯示下一班。",
-                    await command_handler.process_message(
-                        f"@公車/交通客運 direction={direction} lang={lang}", "preview"
-                    ),
-                )
-    add(
-        "library-en",
-        "Library",
-        "英文圖書館選單。",
-        await command_handler.process_message("@圖書館 lang=en", "preview"),
-    )
-    with patch.object(
-        library.nthuapi, "get", AsyncMock(return_value=[{"zonename": "總館", "count": 0}])
-    ):
-        add(
-            "library-spaces-en",
-            "Library spaces",
-            "英文查詢結果含更新及返回。",
-            await command_handler.process_message("@圖書館/空間狀況 lang=en", "preview"),
-        )
-    add(
-        "bus-none",
-        "公車 · 沒有車的三種情況",
-        "寫死「末班車已過」在清晨會變成假資訊，所以分成三種說法。",
-        [
-            FlexMessage(
-                alt_text=alt,
-                contents=FlexContainer.from_dict(
-                    no_bus_bubble("綜二館", "下山", state=state, **extra)
-                ),
-            )
-            for state, alt, extra in [
-                ("after_last", "末班車已過", {"next_time": "08:49"}),
-                ("before_first", "尚未發車", {"today_time": "07:31"}),
-                ("no_service", "今日無班次", {}),
-                ("suspended", "今日剩餘班次停駛", {"next_time": "08:49"}),
-            ]
-        ],
-    )
-
-    with (
-        patch.object(
-            bus.nthuapi,
-            "get",
-            new=AsyncMock(
-                return_value=[
-                    _bus_schedule(
-                        "校門口",
-                        "08:10",
-                        bus_type="large-sized_bus",
-                        line="main_red",
-                        dep_stop="校門口",
-                        time="08:00",
-                        description="往南大校區",
-                    ),
-                    _bus_schedule(
-                        "校門口",
-                        "08:25",
-                        bus_type="middle-sized_bus",
-                        line="main_green",
-                        dep_stop="校門口",
-                        time="08:15",
-                        description="經綜二館",
-                    ),
-                    _bus_schedule(
-                        "校門口",
-                        "08:40",
-                        bus_type="route_83",
-                        line="nanda_route_1",
-                        dep_stop="清華大學",
-                        time="08:30",
-                        description="示範班次，非即時資訊",
-                    ),
-                ]
-            ),
-        ),
-        patch.object(bus, "_day_bounds", new=AsyncMock(return_value=("07:00", "22:00"))),
-        patch.object(bus, "datetime") as clock,
-    ):
-        clock.now.return_value = datetime(2026, 10, 4, 8, 0)
-        messages = await bus.query_stop_bus(
-            SimpleNamespace(params={"stop_name": "校門口", "direction": "up"})
-        )
-    add(
-        "bus",
-        "公車到站",
-        "紅／綠／藍標籤搭配路線文字，不只靠顏色辨識。藍線保留南大路線一／二。時間皆為示範資料。",
-        messages,
-    )
-    for key, line, vehicle, title in [
-        ("bus-red", "main_red", "middle-sized_bus", "紅線 · 校本部"),
-        ("bus-green", "main_green", "middle-sized_bus", "綠線 · 校本部"),
-        ("bus-blue", "nanda_route_2", "large-sized_bus", "藍線 · 南大路線二"),
-        ("bus-unknown", "", "large-sized_bus", "路線待確認"),
+    await command("transport", "校園交通", "四項交通查詢共用一張選單。", "@公車")
+    for key, title, path in [
+        ("direction", "校巴方向", "校巴"),
+        ("timetable", "校巴班表", "校巴班表"),
+        ("city-stops", "市公車站點", "交通市公車"),
     ]:
-        with (
-            patch.object(
-                bus.nthuapi,
-                "get",
-                new=AsyncMock(
-                    return_value=[
-                        _bus_schedule(
-                            "綜二館",
-                            "09:10",
-                            bus_type=vehicle,
-                            line=line,
-                            dep_stop="北校門口",
-                            time="09:00",
-                            description="示範班次",
-                        )
-                    ]
-                ),
-            ),
-            patch.object(bus, "_day_bounds", new=AsyncMock(return_value=("07:00", "22:00"))),
-            patch.object(bus, "datetime") as clock,
+        await command(key, title, "選擇下一步時直接顯示卡片。", "@公車/" + path)
+    for module, prefix in command_handler.module_name_to_prefix.items():
+        if (
+            command_handler.has_menu_info(module)
+            and not command_handler.modules[module].default_menu
         ):
-            clock.now.return_value = datetime(2026, 10, 4, 8, 0)
-            messages = await bus.query_stop_bus(
-                SimpleNamespace(params={"stop_name": "綜二館", "direction": "up"})
-            )
-        add(key, title, "依實際路線欄位呈現；未提供路線時不依車種猜測。", messages)
+            await command(f"menu-{module}", f"{prefix}選單", "按鈕只預覽動作。", f"@{prefix}")
 
-    with patch.object(
-        library.nthuapi,
-        "get",
-        new=AsyncMock(
-            return_value=[
-                {"zonename": "總館 · 個人研究小間", "count": 12},
-                {"zonename": "總館 · 團體討論室", "count": 0},
-                {"zonename": "人社分館 · 閱讀區", "count": 8},
-                {"zonename": "南大分館 · 團體視聽室（長名稱示例）", "count": 3},
-            ]
-        ),
-    ):
-        messages = await library.lib_space_flex_message(SimpleNamespace(params={}))
-    add(
-        "library",
-        "圖書館空間",
-        "數字右對齊，長名稱可換行；0 仍明確顯示，不誤認為資料缺失。",
-        messages,
+    with patch.object(transport.tdx, "bus_arrivals", AsyncMock(side_effect=TransportUnavailable)):
+        await command(
+            "transport-city-error",
+            "市公車連線異常",
+            "服務中斷時仍可重試或返回。",
+            "@公車/交通市公車 stop=nanda",
+        )
+    await command("empty", "查無公告", "只送空結果提示與返回按鈕。", "@公佈欄/清華校內工讀", [])
+    await command(
+        "bus-unknown", "校巴路線待確認", "缺少路線時不依車種猜測。", query, [shuttle("", 10)]
     )
-
+    await command(
+        "bus-none", "查無班次", "只交代查詢條件，保留重新整理。", query + " day=weekend", []
+    )
+    for state, alt, extra in [
+        ("after_last", "末班車已過", {"next_time": "08:49"}),
+        ("before_first", "尚未發車", {"today_time": "07:31"}),
+        ("no_service", "今日無班次", {}),
+        ("suspended", "今日剩餘班次停駛", {"next_time": "08:49"}),
+        ("unknown", "暫時查不到班次", {}),
+    ]:
+        card = no_bus_bubble("綜二館", ui("下山", "Downhill"), state=state, lang=lang, **extra)
+        add(
+            f"status-{state}",
+            alt,
+            "校巴狀態卡樣式。",
+            [
+                FlexMessage(
+                    alt_text=card["body"]["contents"][0]["text"],
+                    contents=FlexContainer.from_dict(card),
+                )
+            ],
+        )
     info = library.env.get_template("library_info.json.jinja").render(
         data={
-            "今日日期": "2026 年 10 月 04 日（示範）",
+            "今日日期": "2026-12-08",
             "總館開館": "08:00–22:00",
             "人社開館": "09:00–17:00",
-            "南大開館": "休館",
+            "南大開館": ui("休館", "Closed"),
         }
     )
     add(
         "hours",
         "圖書館資訊模板",
-        "既有開館資訊模板也沿用同一套色票；目前沒有對應的上線指令。",
-        [FlexMessage(alt_text="圖書館資訊", contents=FlexContainer.from_json(info))],
-    )
-
-    with patch.object(
-        dining.nthuapi,
-        "get",
-        new=AsyncMock(
-            return_value=[
-                {
-                    "building": "水木生活中心",
-                    "restaurants": [
-                        {
-                            "area": "水木生活中心",
-                            "name": "示範餐廳",
-                            "note": "營業時間以店家公告為準",
-                            "phone": "03-571-5131",
-                            "image": None,
-                            "schedule": {"sunday": "11:00–19:00"},
-                        }
-                    ],
-                }
-            ]
-        ),
-    ):
-        messages = await dining.weekend_restaurants_command(
-            SimpleNamespace(params={"schedule": "sunday"})
-        )
-    add(
-        "dining",
-        "餐廳資訊",
-        "舊制輪播轉為 Flex，保留電話、地圖、日期篩選與所有指令。餐廳為示範資料。",
-        messages,
-    )
-
-    with patch.object(
-        announcecrawler.nthuapi,
-        "get",
-        new=AsyncMock(
-            return_value=[
-                {
-                    "title": "最新公告",
-                    "language": "zh-tw",
-                    "articles": [
-                        {
-                            "title": "校園交通調整公告（示範）",
-                            "date": "2026-10-04",
-                            "link": "https://www.nthu.edu.tw/",
-                        }
-                    ],
-                }
-            ]
-        ),
-    ):
-        message = await announcecrawler.get("事務組", "最新公告")
-    add(
-        "announcements",
-        "公告",
-        "標題、發布日期、原文入口使用和其他資訊卡相同的層級。內容為示範資料。",
-        [message],
-    )
-
-    with patch.object(
-        library.nthuapi,
-        "get",
-        new=AsyncMock(
-            return_value=[
-                {
-                    "title": "圖書館最新消息（示範）",
-                    "pubDate": "2026-10-04",
-                    "link": "https://www.lib.nthu.edu.tw/",
-                    "image": None,
-                }
-            ]
-        ),
-    ):
-        messages = await library.rss(SimpleNamespace(params={"type": "news", "page": "1"}))
-    add(
-        "news",
-        "圖書館消息與分頁",
-        "消息和分頁確認不再混用舊式 Template；首頁、下一頁等動作保持不變。",
-        messages,
-    )
-
-    prefixes = [prefix for prefix in command_handler.prefix_to_module_name if prefix != "說明"]
-    add(
-        "help",
-        "使用說明",
-        "分段資訊、AI 入口、加入好友與分享都使用共用元件。",
-        [help_message(prefixes, PREVIEW_LIFF_ID)],
+        "尚未開放的模板，沒有對應指令。",
+        [
+            FlexMessage(
+                alt_text=ui("圖書館資訊", "Library information"),
+                contents=FlexContainer.from_json(info),
+            )
+        ],
     )
     add(
         "system",
         "系統訊息",
-        "小型通知保留較緊湊的尺寸，但使用同樣的底色、標題與內文。",
-        system_message("目前無法取得資料", "請稍後再試，或回到選單重新查詢。"),
+        "簡短說明問題與下一步。",
+        system_message(
+            ui("目前無法取得資料", "Data unavailable"),
+            ui(
+                "請稍後再試，或回到選單重新查詢。", "Please try again later or go back to the menu."
+            ),
+        ),
     )
-    for module, prefix in command_handler.module_name_to_prefix.items():
-        if command_handler.has_menu_info(module):
-            messages = await command_handler.auto_generate_default_menu(module)
-            add(
-                f"menu-{module}",
-                f"{prefix}選單",
-                "實際註冊的功能與按鈕；預覽只顯示指令，不會送出 LINE 訊息。",
-                messages,
-            )
     return samples
 
 

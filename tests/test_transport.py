@@ -34,7 +34,7 @@ def groups_of(card: dict) -> list[tuple[str, list[list[str]]]]:
 async def command(text):
     messages = await command_handler.process_message(text, "test")
     assert isinstance(messages, list)
-    message = messages[0].to_dict()
+    message = messages[-1].to_dict()
     return message, str(message)
 
 
@@ -44,7 +44,7 @@ async def test_menu_registers_normal_command_and_preserves_language(monkeypatch)
         menu["contents"]["body"]["contents"][0]["action"]["data"]
         == "v=1&a=transport.shuttle&lang=zh"
     )
-    menu, content = await command("@公車/transport")
+    menu, content = await command("@transport")
     assert menu["altText"] == "Transport"
     actions = [item["action"] for item in menu["contents"]["body"]["contents"]]
     assert [a["label"] for a in actions] == [
@@ -55,9 +55,9 @@ async def test_menu_registers_normal_command_and_preserves_language(monkeypatch)
     ]
     assert all("lang=en" in a["data"] and "displayText" not in a for a in actions)
     monkeypatch.setenv("TRANSPORT_ENABLED", "false")
-    _, content = await command("@公車")
-    assert "@公車/交通" not in content
-    _, content = await command("@公車/transport")
+    menu, _ = await command("@公車")
+    assert menu["altText"] == "校園公車"
+    _, content = await command("@transport/city")
     assert "currently unavailable" in content
 
 
@@ -229,7 +229,7 @@ async def test_campus_timetable_uses_nthu_api_and_translates_line(monkeypatch):
     )
     monkeypatch.setattr(bus.nthuapi, "get", fetch)
     messages = await command_handler.process_message(
-        "@公車/交通校車 lang=en route=main stop=north day=weekend", "test"
+        "@公車/校巴到站 lang=en route=main stop=north day=weekend", "test"
     )
     content = str([message.to_dict() for message in messages])
     assert "Weekend" in content
@@ -454,7 +454,7 @@ async def test_city_compares_next_arrivals_and_links_to_remaining_routes(monkeyp
 
 
 async def test_shuttle_entry_starts_with_directions_and_carries_ancillary_links():
-    card, _ = await command("@公車/接駁車 lang=en")
+    card, _ = await command("@公車/校巴 lang=en")
     actions = [item["action"] for item in card["quickReply"]["items"]]
     assert "direction=up" in actions[0]["data"] and "direction=down" in actions[1]["data"]
     assert [a["label"] for a in actions[2:]] == [
@@ -528,8 +528,8 @@ async def test_parallel_stop_choices_are_all_weighted_the_same():
 
 async def test_a_real_default_still_gets_the_solid_button():
     """「今日接下來班次」和「所有路線」確實是預設，強調它們是對的。"""
-    timetable, content = await command("@公車/交通班表")
-    assert "校車班表" in content or "Shuttle" in content
+    timetable, content = await command("@公車/校巴班表")
+    assert "校巴班表" in content or "Shuttle" in content
     assert _styles(timetable)[0] != _styles(timetable)[1]
 
 
@@ -549,7 +549,7 @@ async def test_both_coach_directions_arrive_as_two_swipeable_cards(monkeypatch):
     card, _ = await command("@公車/交通客運")
     assert card["contents"]["type"] == "carousel"
     cards = card["contents"]["contents"]
-    assert [c["body"]["contents"][0]["text"] for c in cards] == ["往臺北轉運站", "往新竹轉運站"]
+    assert [c["header"]["contents"][1]["text"] for c in cards] == ["往臺北轉運站", "往新竹轉運站"]
     # 每張卡都帶著自己的標題 —— 滑到哪一張就只看得到那一張。
     assert {c["header"]["contents"][0]["text"] for c in cards} == {"豪泰 2011 主線"}
     assert all("此方向暫無站點資料" in str(c) for c in cards)
@@ -622,7 +622,7 @@ def _footer_styles(message: dict) -> list[str]:
 
 async def test_back_looks_the_same_on_every_transport_card():
     """返回 之前在只有它一顆的卡上是實心，旁邊多一顆就變淺色。"""
-    timetable, _ = await command("@公車/交通班表")
+    timetable, _ = await command("@公車/校巴班表")
     stops, _ = await command("@公車/交通市公車")
     assert _footer_styles(timetable) == ["link"]
     assert _footer_styles(stops) == ["link", "link"]
@@ -642,6 +642,7 @@ async def test_table_rows_have_room_above_and_below(monkeypatch):
     monkeypatch.setattr(transport.tdx, "bikes", AsyncMock(return_value=([], [])))
     card, _ = await command("@公車/交通YouBike")
     rows = [row for row in card["contents"]["body"]["contents"] if row["type"] == "box"]
+    assert card["contents"]["body"]["spacing"] == "none"
     assert rows, "表格至少要有標頭那一列"
     for row in rows:
         assert row["paddingTop"] == row["paddingBottom"] == FLEX_THEME["spacing"]["table_row"]
@@ -758,3 +759,36 @@ def test_consecutive_runs_of_a_route_become_one_group():
     assert route_groups(
         [view("182", "往北大橋"), view("182", "往高鐵"), view("2", "往火車站")]
     ) == [("182", [("往北大橋", "約 1 分"), ("往高鐵", "約 1 分")]), ("2", [("往火車站", "約 1 分")])]
+
+
+async def test_coach_intro_uses_oldest_valid_stamp_in_either_direction(monkeypatch):
+    clock = Mock()
+    clock.now.return_value = NOW
+    monkeypatch.setattr(transport, "datetime", clock)
+    rows = [
+        {
+            "StopName": {"Zh_tw": str(age)},
+            "Direction": direction,
+            "StopStatus": 0,
+            "EstimateTime": 250,
+            "SrcUpdateTime": (NOW - timedelta(seconds=age)).isoformat(),
+        }
+        for direction, age in [(1, 0), (0, 65), (1, 370)]
+    ]
+    monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=rows))
+    intro, card = await command_handler.process_message("@公車/交通客運", None)
+    assert "最後更新時間：2026-12-06 20:58 · TDX" in intro.text
+    assert intro.quick_reply is None and card.quick_reply
+    assert "無即時資訊" in str(card.to_dict())
+
+
+async def test_unusable_estimate_never_announces_a_success(monkeypatch):
+    row = {
+        "RouteName": {"Zh_tw": "83"},
+        "Direction": 0,
+        "StopStatus": 0,
+        "UpdateTime": datetime.now(UTC).isoformat(),
+    }
+    monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=[row]))
+    (card,) = await command_handler.process_message("@公車/交通市公車 stop=nanda", None)
+    assert "無即時資訊" in str(card.to_dict())
