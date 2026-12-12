@@ -24,6 +24,7 @@ from src.modules.library import library  # noqa: E402
 from src.utils import nthuapi  # noqa: E402
 from templates.messages import help_message, open_web_chat, system_message  # noqa: E402
 from templates.messages.bus_message import no_bus_bubble  # noqa: E402
+from templates.messages.library_message import library_info_bubble  # noqa: E402
 from templates.messages.onboarding_message import welcome_messages  # noqa: E402
 
 OUTPUT = ROOT / "frontend" / "flex-preview-data.js"
@@ -426,8 +427,8 @@ async def language_samples(lang):
                 )
             ],
         )
-    info = library.env.get_template("library_info.json.jinja").render(
-        data={
+    info = library_info_bubble(
+        {
             "今日日期": "2026-12-08",
             "總館開館": "08:00–22:00",
             "人社開館": "09:00–17:00",
@@ -441,7 +442,7 @@ async def language_samples(lang):
         [
             FlexMessage(
                 alt_text=ui("圖書館資訊", "Library information"),
-                contents=FlexContainer.from_json(info),
+                contents=FlexContainer.from_dict(info),
             )
         ],
     )

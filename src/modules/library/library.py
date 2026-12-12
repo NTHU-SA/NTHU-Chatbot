@@ -1,9 +1,7 @@
-import json
 import urllib.parse
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 
-from jinja2 import Environment, FileSystemLoader
 from linebot.v3.messaging import (
     CarouselColumn,
     FlexContainer,
@@ -21,16 +19,8 @@ from src.application.models.transport import TZ
 from src.core.locale import message, ui
 from src.utils import nthuapi
 from templates.messages.flex_theme import bubble, carousel_message, text
-from templates.messages.library_message import library_info_bubble, library_space_bubble
+from templates.messages.library_message import library_space_bubble
 from templates.messages.result_message import query_time, result_reply
-
-templates_path = "src/modules/library/templates"
-
-# 初始化 Jinja 環境
-env = Environment(loader=FileSystemLoader(templates_path))
-env.globals.update(
-    library_space_bubble=library_space_bubble, library_info_bubble=library_info_bubble
-)
 
 LIBRARY_API_ENDPOINT = "/libraries"
 
@@ -72,13 +62,9 @@ async def lib_space_flex_message(event):
             "Space availability is unavailable. Please try again.",
         )
         return [TextMessage(text=error, quick_reply=controls)]
-    # 讀取並渲染 Jinja 模板
-    template = env.get_template("library_space.json.jinja")
-    flex_template_str = template.render(spaces=data)
-    flex_template = json.loads(flex_template_str)
     result = FlexMessage(
         alt_text=ui("圖書館空間現況", "Library space availability"),
-        contents=FlexContainer.from_dict(flex_template),
+        contents=FlexContainer.from_dict(library_space_bubble(data)),
         quick_reply=controls,
     )
     return result_reply([result], message("result.spaces"), query_time(datetime.now(TZ)))

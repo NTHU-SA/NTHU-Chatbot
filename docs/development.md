@@ -4,7 +4,7 @@
 
 ## 本機開發
 
-需要 [uv](https://docs.astral.sh/uv/)；Python 版本寫在 `.python-version`（3.14，與 `pyproject.toml`、Dockerfile、CI 一致），uv 會自動準備。
+需要 [uv](https://docs.astral.sh/uv/)；Python 版本寫在 `.python-version`（3.15，與 `pyproject.toml`、Dockerfile、CI 一致），uv 會自動準備。
 在 repo 根目錄執行以下 PowerShell 指令；若已有設定檔，請勿覆蓋：
 
 ```powershell

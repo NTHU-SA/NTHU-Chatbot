@@ -3,17 +3,17 @@ name = "nthu-chatbot"
 version = "0.3.0"
 description = "國立清華大學學生會 LINE 校園助理（Messaging API webhook + LIFF 對話 API）"
 readme = "README.md"
-requires-python = ">=3.14,<3.15"
+requires-python = ">=3.15,<3.16"
 dependencies = [
     "cachetools>=7.2,<9",
     "fastapi>=0.142,<1",
     "google-cloud-firestore>=2.34,<3",
     "httpx>=0.28,<1",
-    "jinja2>=3.1,<4",
     "line-bot-sdk>=3.26,<4",
     "loguru>=0.7,<1",
     "openai>=3.23,<4",
     "openai-agents>=0.22,<1",
+    "pydantic>=2.14,<3",
     "pyjwt[crypto]>=2.10,<3",
     "python-dotenv>=1.2,<2",
     "pyyaml>=6.0,<7",
@@ -63,7 +63,7 @@ fail_under = 85
 # 格式由 Black 決定、import 順序由 isort（black profile）決定；Ruff 只做 lint，不當第二個 formatter
 [tool.black]
 line-length = 100
-target-version = ["py314"]
+target-version = ["py315"]
 extend-exclude = "^/(data|build)/"
 
 [tool.isort]
@@ -73,7 +73,7 @@ known_first_party = ["src", "templates", "tests"]
 extend_skip = ["data", "build"]
 
 [tool.ruff]
-target-version = "py314"
+target-version = "py315"
 line-length = 100
 extend-exclude = ["data", "build", "scripts/*.png"]
 

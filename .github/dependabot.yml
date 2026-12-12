@@ -22,3 +22,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      # Python minor upgrades must be coordinated with .python-version and uv.lock.
+      - dependency-name: "python"
+        update-types:
+          - "version-update:semver-minor"
