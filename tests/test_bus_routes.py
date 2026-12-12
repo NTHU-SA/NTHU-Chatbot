@@ -452,7 +452,8 @@ def test_direction_actions_live_only_in_the_quick_reply():
     message = bus.select_route(SimpleNamespace(params={}))[0]
     assert message.type == "flex"
     assert message.contents.footer is None
-    assert [item.action.data for item in message.quick_reply.items] == [
+    # 前兩顆是方向，後面是相關連結與返回 —— 它們都只在 Quick Reply 裡。
+    assert [item.action.data for item in message.quick_reply.items[:2]] == [
         encode("shuttle.stops", "zh", direction="up"),
         encode("shuttle.stops", "zh", direction="down"),
     ]
@@ -463,10 +464,11 @@ def test_english_direction_actions_preserve_language_and_filters():
         SimpleNamespace(params={"lang": "en", "route": "main", "day": "weekend"})
     )[0]
     actions = [item.action for item in message.quick_reply.items]
-    assert [action.label for action in actions] == [
+    assert [action.label for action in actions[:2]] == [
         "⬆️ Uphill · TSMC",
         "⬇️ Downhill · N Gate",
     ]
+    assert actions[-1].label == "Transport menu"
     assert all(len(action.label) <= 20 for action in actions)
     assert actions[0].data == encode(
         "shuttle.stops", "en", direction="up", route="main", day="weekend"
@@ -476,7 +478,7 @@ def test_english_direction_actions_preserve_language_and_filters():
 def test_direction_quick_replies_name_where_each_one_goes():
     message = bus.select_route(SimpleNamespace(params={}))[0]
     labels = [item.action.label for item in message.quick_reply.items]
-    assert labels == ["⬆️ 我要上山（台積館/南大校區）", "⬇️ 我要下山（北校門/綜二）"]
+    assert labels[:2] == ["⬆️ 我要上山（台積館/南大校區）", "⬇️ 我要下山（北校門/綜二）"]
     assert all(len(label) <= 20 for label in labels)
 
 
@@ -794,3 +796,31 @@ async def test_announcements_come_from_the_bus_board_not_the_catch_all_one():
     with patch.object(bus.announcecrawler, "get", new=AsyncMock()) as get:
         await bus.bus_announce(SimpleNamespace(params={}))
     get.assert_awaited_once_with("事務組", "校園公車暨巡迴公車公告", alttext="清華校園情報員")
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["@公車/接駁車", "@公車/交通校車 day=weekday", "@公車/交通校車 day=weekday direction=up"],
+)
+async def test_the_direction_card_always_offers_a_way_out(command, monkeypatch):
+    monkeypatch.setenv("TRANSPORT_ENABLED", "true")
+    """從班表按「平日班表」會落回這張卡 —— 那條路徑上沒有人補 Quick Reply，
+    使用者會卡在只有上山下山的畫面。"""
+    from src.app.handlers.command_handler import command_handler
+
+    messages = await command_handler.process_message(command, "test")
+    labels = [item.action.label for item in messages[0].quick_reply.items]
+    assert labels[:2] == ["⬆️ 我要上山（台積館/南大校區）", "⬇️ 我要下山（北校門/綜二）"]
+    assert "返回交通" in labels
+    assert "接駁車公告" in labels
+
+
+async def test_choosing_a_timetable_then_a_direction_keeps_the_timetable(monkeypatch):
+    """選了平日再選方向，班表設定不能丟 —— 否則回到今日班次。"""
+    from src.app.handlers.command_handler import command_handler
+
+    monkeypatch.setenv("TRANSPORT_ENABLED", "true")
+
+    messages = await command_handler.process_message("@公車/交通校車 day=weekday", "test")
+    uphill = messages[0].quick_reply.items[0].action.data
+    assert "day=weekday" in uphill and "direction=up" in uphill
