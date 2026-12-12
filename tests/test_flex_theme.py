@@ -65,7 +65,8 @@ def test_python_cards_use_shared_theme_and_round_trip(message):
     assert card["styles"]["body"]["backgroundColor"] == COLORS["background"]
     assert FlexContainer.from_dict(card).to_dict() == card
     for component in card.get("footer", {}).get("contents", []):
-        assert component["color"] == COLORS["brand"]
+        assert component["type"] == "box" and component["action"]
+        assert component["backgroundColor"] in {COLORS[k] for k in ("brand", "surface", "external")}
 
 
 def test_friend_links_use_supplied_account_and_percent_encoded_share_text():
@@ -85,7 +86,7 @@ async def test_share_postback_and_command_resolve_to_same_card():
 
     expected = await command_handler.process_message("@神奇海螺/分享清華校園情報員", "user")
     menu = await command_handler.process_message("@神奇海螺", "user")
-    action = menu[0].contents.contents[0].footer.contents[0].action
+    action = menu[-1].contents.body.contents[0].action
     assert action.data == "v=1&a=magic.share&lang=zh"
     messages = await command_handler.process_message(decode(action.data), "user")
     assert [m.to_dict() for m in messages] == [m.to_dict() for m in expected]
@@ -165,7 +166,8 @@ async def test_global_theme_changes_reach_all_builders_templates_and_cached_menu
     changed["typography"].update(title="xl", body="md")
     changed["spacing"].update(header="24px", body="24px", footer="20px", inset="20px")
     changed["radii"].update(inset="20px", row="16px")
-    changed["components"].update(bubble_size="giga", button_height="md")
+    changed["components"].update(bubble_size="giga")
+    changed["spacing"]["button"] = "15px"
     for group, values in changed.items():
         monkeypatch.setitem(FLEX_THEME, group, values)
     samples = await build_samples()
@@ -181,7 +183,10 @@ async def test_global_theme_changes_reach_all_builders_templates_and_cached_menu
                 heading = card["header"]["contents"][0]
                 if heading["type"] == "box":
                     heading = heading["contents"][0]
-                assert heading["size"] in {"xl", "sm"}
+                if content["type"] == "carousel" and len(heading["text"]) > 28:
+                    assert heading["size"] == "md"  # 長標題沿用內文字級
+                else:
+                    assert heading["size"] in {"xl", "sm"}
                 assert card["body"]["paddingAll"] == "24px"
                 key = sample["id"].removesuffix("-en")
                 progress = (
@@ -197,23 +202,40 @@ async def test_global_theme_changes_reach_all_builders_templates_and_cached_menu
                     "transport-city-error",
                     "transport-coach",
                 }
-                assert card["styles"]["body"]["backgroundColor"] == (
-                    FLEX_THEME["colors"]["surface"] if key in tables and not progress else "#F6F4FA"
-                )
+                menus = {
+                    "transport",
+                    "bus-menu",
+                    "city-stops",
+                    "city-routes",
+                    "timetable",
+                    "quest-dining",
+                }
+                if key in tables and not progress:
+                    expected = FLEX_THEME["colors"]["surface"]
+                elif key.startswith("menu-") or key in menus:
+                    expected = FLEX_THEME["colors"]["menu"]
+                else:
+                    expected = "#F6F4FA"
+                assert card["styles"]["body"]["backgroundColor"] == expected, key
                 if key.startswith("status-") or key in {"system", "bus-none", "quest"} or progress:
                     assert card["size"] == FLEX_THEME["components"]["notice_size"]
                 else:
                     assert card["size"] == "giga"
                 for component in card.get("footer", {}).get("contents", []):
-                    if component["type"] == "button":
-                        assert component["color"] == "#4D4480"
-                        assert component["height"] == "md"
+                    assert component["paddingAll"] == "15px"
+                    if component["backgroundColor"] == "#4D4480":
+                        assert component["contents"][0]["color"] == COLORS["surface"]
     assert await command_handler.auto_generate_default_menu("library") is not previous
 
 
-def test_buttons_are_tall_enough_to_tap():
-    """LINE 的 sm 是 40px，低於 iOS 的 44pt 與 Android 的 48dp；md 是 52px。"""
-    assert FLEX_THEME["components"]["button_height"] == "md"
-    action = {"type": "postback", "label": "測試", "data": "@說明"}
-    assert button(action)["height"] == "md"
-    assert bubble("標題", [], [action])["footer"]["contents"][0]["height"] == "md"
+def test_compact_buttons_grow_with_their_labels():
+    action = {"type": "postback", "label": "測試較長的選項文字", "data": "@說明"}
+    row = button(action, primary=True)
+    assert row["type"] == "box" and row["action"] == action
+    assert row["backgroundColor"] == COLORS["brand"]
+    assert "height" not in row and row["paddingAll"] == "12px"
+    (label,) = row["contents"]
+    assert label["size"] == "sm" and label["wrap"] and label["text"] == action["label"]
+    card = bubble("標題", [], [action])
+    assert card["header"]["contents"][0]["size"] == "md"
+    assert card["footer"]["contents"][0] == row

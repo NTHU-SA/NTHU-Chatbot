@@ -53,3 +53,22 @@ MODULES = {
     "magic": "Magic Conch",
     "menu": "Campus services",
 }
+
+
+# 短選單用一句對話帶出選項，保留原有輪播給含圖片或多動作的選單。
+MENU_PROMPTS = {
+    "info": ("📌", "想找工讀，還是想看展？本汪幫你找！", "Looking for campus jobs or arts events?"),
+    "library": (
+        "📚",
+        "想找個位子念書，還是看看圖書館的新消息？",
+        "Looking for a study spot or the latest library news?",
+    ),
+    "dining": (
+        "🍜",
+        "汪！想自己逛逛，還是交給本汪挑？",
+        "Want to browse, or should I pick a spot for you?",
+    ),
+    "affair": ("🎓", "要辦什麼事？本汪幫你找好入口了。", "Which campus service do you need?"),
+    "magic": ("🐚", "汪！今天想聽笑話，還是抽個籤？", "Fancy a joke or a fortune reading?"),
+    "menu": ("🐾", "本汪在！今天想查什麼？", "Woof! What can I help you find?"),
+}

@@ -9,6 +9,7 @@ import yaml
 from linebot.v3.messaging import (
     Action,
     CarouselColumn,
+    FlexContainer,
     FlexMessage,
 )
 
@@ -20,11 +21,12 @@ from src.app.handlers.postbacks import (
     decode,
     text_language,
 )
-from src.core.locale import current_locale
+from src.core.locale import choice_text, current_locale
 from src.core.locale import message as copy
 from src.core.locale import ui
-from src.modules.menu_translations import MENUS, MODULES
-from templates.messages.flex_theme import carousel_message, theme_signature
+from src.modules.menu_translations import MENU_PROMPTS, MENUS, MODULES
+from templates.messages.flex_theme import carousel_message, menu_card, theme_signature
+from templates.messages.result_message import result_reply
 
 
 @dataclass
@@ -262,7 +264,14 @@ class CommandHandler:
         for action in info.actions:
             if action.type == "postback":
                 spec = decode(action.data)
-                actions.append(button_action(spec.action, label or action.label, **spec.params))
+                actions.append(
+                    button_action(
+                        spec.action,
+                        label or action.label,
+                        display_text=choice_text(spec.action),
+                        **spec.params,
+                    )
+                )
             else:
                 actions.append(action.copy(update={"label": label}) if label else action)
         return CarouselColumn(
@@ -295,6 +304,22 @@ class CommandHandler:
 
         if not menu_columns:
             raise ValueError(f"{prefix} 模組沒有可用的選單資訊")
+
+        if (
+            module in MENU_PROMPTS
+            and len(menu_columns) <= 6
+            and all(not col.thumbnail_image_url and len(col.actions) == 1 for col in menu_columns)
+        ):
+            icon, *_ = MENU_PROMPTS[module]
+            title = ui(prefix, MODULES[module])
+            actions = [col.actions[0].to_dict() for col in menu_columns]
+            card = menu_card(
+                f"{icon} {title}", actions, primary=module in {"info", "library", "dining"}
+            )
+            self._menu_cache[key] = [
+                FlexMessage(alt_text=title, contents=FlexContainer.from_dict(card))
+            ]
+            return self._menu_cache[key]
 
         self._menu_cache[key] = [
             carousel_message(
@@ -362,7 +387,11 @@ class CommandHandler:
                 else:
                     return module_config.default_menu(command_event)
             if self.has_menu_info(module):
-                return await self.auto_generate_default_menu(module)
+                cards = await self.auto_generate_default_menu(module)
+                if module in MENU_PROMPTS:
+                    _, zh, en = MENU_PROMPTS[module]
+                    return result_reply(cards, ui(zh, en))
+                return cards
             raise CommandNotFoundError(prefix, "")
 
         command = module_config.commands.get(command_name)

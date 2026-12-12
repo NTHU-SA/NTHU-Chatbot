@@ -143,6 +143,7 @@ async def test_library_rss_accepts_command_event_and_does_not_mutate_cache():
     assert entries == original
     assert [m.to_dict() for m in first] == [m.to_dict() for m in second]
     assert [m.type for m in first] == ["text", "flex", "flex"]
+    assert first[1].contents.contents[0].header.contents[0].text == "News" * 20
     assert "type=branches" in first[2].contents.footer.contents[0].action.data
     assert (
         first[1].contents.contents[0].footer.contents[0].action.uri
@@ -432,9 +433,7 @@ async def test_magic_share_command_uses_current_branding_without_duplicate_menu_
     assert messages[0].text == "汪！歡迎分享給更多朋友認識我！"
 
     menu = await command_handler.process_message("@神奇海螺", "user")
-    titles = [
-        card.header.contents[0].text for message in menu for card in message.contents.contents
-    ]
+    titles = [row.action.label for row in menu[-1].contents.body.contents]
     assert titles.count("分享清華校園情報員") == 1
     assert "分享狗狗情報員" not in titles
 
@@ -495,7 +494,7 @@ async def test_job_intro_uses_only_dates_visible_in_the_carousel():
     boards = [{"title": "校內徵才", "language": "zh-tw", "articles": articles}]
     with fake_api(announcecrawler, boards):
         intro, card = await command_handler.process_message("@公佈欄/清華校內工讀", None)
-    assert intro.text == "本汪幫你找到了以下校內工讀資訊！\n最新公告日期：2026-10-06"
+    assert intro.text == "本汪把校內徵才公告叼回來了 🐾\n最新公告日期：2026-10-06"
     assert len(card.contents.contents) == 10
     assert intro.quick_reply is None
     assert decode(card.quick_reply.items[0].action.data).action == "info.open"

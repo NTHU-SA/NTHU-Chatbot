@@ -8,7 +8,7 @@ from src.app.handlers.postbacks import button_action
     title="公車時刻表",
     description="選擇方向和站點，查看校巴班次。",
     actions=[
-        button_action("transport.open", "公車"),
+        button_action("transport.open", "校園交通"),
     ],
 )
 def bus_schedule_menu(event):

@@ -22,6 +22,7 @@ from linebot.v3.messaging import (
 )
 
 from src.app.handlers.postbacks import action_data, decode
+from src.core.locale import choice_text
 
 load_dotenv()
 configuration = Configuration(access_token=os.getenv("LINE_CHANNEL_ACCESS_TOKEN"))
@@ -76,7 +77,7 @@ def menu(page, lang):
         )
     for zh, en, key, bounds in PAGES[page]:
         label = en if lang == "en" else zh
-        action = action_data(key, label, lang=lang)
+        action = action_data(key, label, lang=lang, display_text=choice_text(key, lang))
         area(bounds, action | {"label": label})
     name = alias(page, lang)
     return {

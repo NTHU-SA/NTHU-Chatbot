@@ -25,7 +25,7 @@ def back_to_magic():
     title="分享清華校園情報員",
     description="邀請朋友一起用本汪查校園資訊。",
     actions=[
-        button_action("magic.share", "分享給好友"),
+        button_action("magic.share", "分享清華校園情報員"),
     ],
 )
 def share_template(event):
@@ -59,7 +59,11 @@ def joke_response(event):
             quick_reply=QuickReply(
                 items=[
                     QuickReplyItem(
-                        action=button_action("magic.story", ui("再一個！", "Another story")),
+                        action=button_action(
+                            "magic.story",
+                            ui("再一個！", "Another story"),
+                            display_text=ui("再來一個！", "Tell me another one!"),
+                        ),
                     ),
                     QuickReplyItem(
                         action=button_action("magic.open", ui("回到選單", "Back to menu")),

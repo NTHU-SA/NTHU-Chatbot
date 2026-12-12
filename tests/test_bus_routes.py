@@ -398,7 +398,7 @@ def test_real_departures_win_over_the_inferred_state():
 
 def test_menu_fits_five_options_on_one_card_without_scrolling():
     bubble = bus_menu_bubble()
-    buttons = [item for item in bubble["body"]["contents"] if item["type"] == "button"]
+    buttons = [item for item in bubble["body"]["contents"] if "action" in item]
     assert [button["action"]["label"] for button in buttons] == [
         "查校巴到站",
         "校巴公告",
@@ -406,13 +406,16 @@ def test_menu_fits_five_options_on_one_card_without_scrolling():
         "南大專車路線圖",
         "NTHUMods 公車查詢",
     ]
-    assert buttons[0]["style"] == "primary"
+    assert buttons[0]["backgroundColor"] == FLEX_THEME["colors"]["brand"]
+    assert buttons[1]["backgroundColor"] == FLEX_THEME["colors"]["surface"]
+    assert buttons[-1]["contents"][0]["text"].endswith("↗")
+    assert bubble["header"]["contents"][1]["text"] == "想查什麼？"
     assert buttons[-1]["action"]["type"] == "uri"
 
 
 def test_unified_menu_and_direction_flow_are_bilingual():
     bubble = bus_menu_bubble(expanded=True, lang="en")
-    buttons = [item for item in bubble["body"]["contents"] if item["type"] == "button"]
+    buttons = [item for item in bubble["body"]["contents"] if "action" in item]
     labels = [button["action"]["label"] for button in buttons]
     assert labels == ["Campus Shuttle", "Hsinchu City Bus", "Howtai 2011", "YouBike"]
     assert all("lang=en" in button["action"]["data"] for button in buttons)
@@ -463,7 +466,7 @@ def test_direction_card_warns_that_national_holidays_follow_announcements():
 
 def test_direction_actions_live_only_in_the_quick_reply():
     """同一組動作放卡上又放 Quick Reply，手機上會出現兩次。"""
-    message = bus.select_route(SimpleNamespace(params={}))[0]
+    message = bus.select_route(SimpleNamespace(params={}))[-1]
     assert message.type == "flex"
     assert message.contents.footer is None
     # 前兩顆是方向，後面是相關連結與返回 —— 它們都只在 Quick Reply 裡。
@@ -474,10 +477,12 @@ def test_direction_actions_live_only_in_the_quick_reply():
 
 
 async def test_english_direction_actions_preserve_language_and_filters():
-    (message,) = await bus.command_handler.process_message(
+    intro, message = await bus.command_handler.process_message(
         "@transport/shuttle route=main day=weekend", None
     )
+    assert "uphill or downhill" in intro.text
     actions = [item.action for item in message.quick_reply.items]
+    assert actions[0].display_text == "I’m heading uphill."
     assert [action.label for action in actions[:2]] == [
         "⬆️ Uphill · TSMC",
         "⬇️ Downhill · N Gate",
@@ -490,7 +495,7 @@ async def test_english_direction_actions_preserve_language_and_filters():
 
 
 def test_direction_quick_replies_name_where_each_one_goes():
-    message = bus.select_route(SimpleNamespace(params={}))[0]
+    message = bus.select_route(SimpleNamespace(params={}))[-1]
     labels = [item.action.label for item in message.quick_reply.items]
     assert labels[:2] == ["⬆️ 我要上山（台積館/南大校區）", "⬇️ 我要下山（北校門/綜二）"]
     assert all(len(label) <= 20 for label in labels)
@@ -507,7 +512,7 @@ async def test_stop_selection_stays_a_quick_reply_only():
         messages = await bus.select_stops(SimpleNamespace(params={"direction": "down"}))
     assert len(messages) == 1
     assert messages[0].type == "text"
-    assert [item.action.data for item in messages[0].quick_reply.items] == [
+    assert [item.action.data for item in messages[-1].quick_reply.items] == [
         encode("shuttle.arrivals", "zh", direction="down", stop="south"),
         encode("shuttle.arrivals", "zh", direction="down", stop="north"),
         encode("transport.shuttle", "zh"),
@@ -546,7 +551,8 @@ def test_the_notice_bubble_still_offers_a_way_out():
 
 
 def test_module_menu_replaces_the_generated_carousel_with_one_card():
-    message = bus.bus_menu(SimpleNamespace(params={}))[0]
+    intro, message = bus.bus_menu(SimpleNamespace(params={}))
+    assert "本汪" in intro.text
     assert message.contents.type == "bubble"
 
 
@@ -825,7 +831,7 @@ async def test_the_direction_card_always_offers_a_way_out(command, monkeypatch):
     from src.app.handlers.command_handler import command_handler
 
     messages = await command_handler.process_message(command, "test")
-    labels = [item.action.label for item in messages[0].quick_reply.items]
+    labels = [item.action.label for item in messages[-1].quick_reply.items]
     assert labels[:2] == ["⬆️ 我要上山（台積館/南大校區）", "⬇️ 我要下山（北校門/綜二）"]
     assert "返回交通" in labels
     assert "校巴公告" in labels
@@ -838,5 +844,5 @@ async def test_choosing_a_timetable_then_a_direction_keeps_the_timetable(monkeyp
     monkeypatch.setenv("TRANSPORT_ENABLED", "true")
 
     messages = await command_handler.process_message("@公車/校巴 day=weekday", "test")
-    uphill = messages[0].quick_reply.items[0].action.data
+    uphill = messages[-1].quick_reply.items[0].action.data
     assert "day=weekday" in uphill and "direction=up" in uphill

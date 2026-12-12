@@ -33,7 +33,9 @@ async def test_welcome_offers_both_languages_before_the_first_task():
         assert len(checklist.contents.body.contents) == 3
         (button,) = checklist.contents.footer.contents
         assert button.action.data == encode("onboarding.task", lang, n="bus")
-        assert button.action.display_text == ("開始任務 1" if lang == "zh" else "Start task 1")
+        assert button.action.display_text == (
+            "我想搭校巴！" if lang == "zh" else "I’d like to take the campus shuttle."
+        )
 
 
 def test_welcome_without_a_name_still_greets():
@@ -78,7 +80,8 @@ async def test_task_button_runs_the_feature_then_appends_progress():
     ) as run:
         messages = await onboarding.start_task(pressed("@新手/任務 n=bus"))
     run.assert_awaited_once_with("@公車/校巴", "user-1")
-    assert messages[0].contents == feature[0].contents
+    assert messages[0].text == feature[0].text
+    assert messages[1].contents == feature[1].contents
     assert messages[-1].alt_text == "新手任務進度"
     button = messages[-1].contents.footer.contents[0]
     assert button.action.data == encode("onboarding.task", "zh", n="library", done="bus")
@@ -153,7 +156,7 @@ async def test_the_callers_runner_is_used_for_the_feature():
 
 async def test_moving_the_quick_reply_does_not_change_the_features_own_message():
     """功能回覆可能是快取的共用物件：搬走 Quick Reply 不能改到原本那一則。"""
-    shared = bus.select_route(SimpleNamespace(params={}))[0]
+    shared = bus.select_route(SimpleNamespace(params={}))[-1]
     with patch.object(command_handler, "process_message", new=AsyncMock(return_value=[shared])):
         messages = await onboarding.start_task(pressed("@新手/任務 n=bus"))
     assert messages[0].quick_reply is None

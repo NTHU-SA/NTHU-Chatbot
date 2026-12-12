@@ -15,7 +15,7 @@ from src.app.handlers.command_handler import command_handler
 from src.app.handlers.postbacks import SHUTTLE_FILTERS, action_data, button_action
 from src.application.models.transport import CAMPUS_STOPS, TZ
 from src.core.config import transport_enabled
-from src.core.locale import current_locale, message, ui
+from src.core.locale import choice_text, current_locale, message, ui
 from src.utils import announcecrawler, nthuapi
 from templates.messages.bus_message import (
     bus_menu_bubble,
@@ -148,12 +148,22 @@ def bus_menu(event, *, expanded: bool | None = None):
         expanded = transport_enabled()
     lang = current_locale.get()
     return [
+        TextMessage(
+            text=ui(
+                (
+                    "本汪可以查班次，也能幫你找單車 🐾"
+                    if expanded
+                    else "準備搭校巴嗎？本汪來帶路 🐾"
+                ),
+                "Woof! Let’s plan your trip.",
+            )
+        ),
         FlexMessage(
             alt_text=(
                 ui("校園交通", "Transport") if expanded else ui("校園公車", "Campus Shuttle")
             ),
             contents=FlexContainer.from_dict(bus_menu_bubble(expanded=expanded, lang=lang)),
-        )
+        ),
     ]
 
 
@@ -171,10 +181,27 @@ def campus_day_menu(event):
         params.update(shuttle_stop_params(stop_name), direction=raw.get("direction", "up"))
     return transport_card(
         ui("校巴班表", "Shuttle timetable"),
+        prompt=ui(
+            "想看今天接下來的車，還是先查別天的班表？",
+            "Do you need upcoming shuttles or the regular timetable?",
+        ),
         choices=[
-            action_data(key, ui(zh, en), **params, day=day)
+            action_data(
+                key,
+                ui(zh, en),
+                display_text=ui(
+                    f"我想看{zh}",
+                    (
+                        "Show me upcoming shuttles."
+                        if day == "current"
+                        else f"Show me the {day} timetable."
+                    ),
+                ),
+                **params,
+                day=day,
+            )
             for day, zh, en in [
-                ("current", "今日接下來班次", "Upcoming today"),
+                ("current", "今天接下來的班次", "Upcoming today"),
                 ("weekday", "平日班表", "Weekdays"),
                 ("weekend", "假日班表", "Weekends"),
             ]
@@ -196,7 +223,16 @@ def select_route(event):
     quick_reply = QuickReply(
         items=[
             QuickReplyItem(
-                action=button_action("shuttle.stops", ui(zh, en), direction=direction, **preserved)
+                action=button_action(
+                    "shuttle.stops",
+                    ui(zh, en),
+                    display_text=ui(
+                        f"我要{DIRECTION_NAMES[direction][0]}！",
+                        f"I’m heading {DIRECTION_NAMES[direction][1].lower()}.",
+                    ),
+                    direction=direction,
+                    **preserved,
+                )
             )
             for direction, zh, en in (
                 ("up", "⬆️ 我要上山（台積館/南大校區）", "⬆️ Uphill · TSMC"),
@@ -212,11 +248,14 @@ def select_route(event):
         ]
     )
     return [
+        TextMessage(
+            text=ui("好呀！你要上山還是下山？", "Sure! Are you heading uphill or downhill?")
+        ),
         FlexMessage(
             alt_text=direction_title(lang),
             contents=FlexContainer.from_dict(direction_bubble(lang)),
             quick_reply=quick_reply,
-        )
+        ),
     ]
 
 
@@ -258,7 +297,7 @@ async def select_stops(event):
                 action=button_action(
                     "shuttle.arrivals",
                     label[:20],
-                    display_text=ui(f"查詢{stop_name}的校巴", f"Check shuttle arrivals at {label}"),
+                    display_text=ui(f"我想從{stop_name}上車", f"I’m boarding at {label}."),
                     direction=direction,
                     **shuttle_stop_params(stop_name),
                     **preserved,
@@ -412,7 +451,14 @@ async def query_stop_bus(event):
         contents=FlexContainer.from_dict(container),
         quickReply=QuickReply(
             items=[
-                QuickReplyItem(action=button_action(key, ui(zh, en), **options))
+                QuickReplyItem(
+                    action=button_action(
+                        key,
+                        ui(zh, en),
+                        display_text=choice_text(key) if key == "shuttle.timetable" else None,
+                        **options,
+                    )
+                )
                 for key, zh, en, options in (
                     ("shuttle.arrivals", "🔁 重新整理", "🔁 Refresh", stop_params | preserved),
                     ("transport.shuttle", "🚍 重新選擇方向", "🚍 Change direction", preserved),

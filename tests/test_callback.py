@@ -403,7 +403,7 @@ def test_unlinked_bilingual_transport_through_signed_webhook(post, webhook_app, 
         p = event(kind="postback")
         p["postback"] = {"data": data}
         assert post([p]).status_code == 200
-        return replied_messages(webhook_app, -1)[0].to_dict()
+        return replied_messages(webhook_app, -1)[-1].to_dict()
 
     def quick(card, index):
         return card["quickReply"]["items"][index]["action"]["data"]
@@ -553,7 +553,7 @@ def test_registered_features_round_trip_with_the_real_dispatcher(
     )
     follow(arrivals, "transport.open")
     notices = follow(shuttle, "shuttle.notices")
-    assert ("No matching announcements" if lang == "en" else "目前沒有") in notices[0].text
+    assert ("No matching announcements" if lang == "en" else "還沒找到") in notices[0].text
     follow(notices, "transport.shuttle")
     for key in ("shuttle.main_map", "shuttle.nanda_map"):
         maps = follow(shuttle, key)
@@ -575,9 +575,13 @@ def test_registered_features_round_trip_with_the_real_dispatcher(
         follow(results, "transport.open")
 
     campus_notices = open_feature("info.open")
+    assert [m.type for m in campus_notices] == ["text", "flex"]
+    assert action(campus_notices, "info.jobs")["displayText"] == (
+        "Who’s hiring on campus?" if lang == "en" else "最近校內哪裡在徵人呀？"
+    )
     for key in ("info.jobs", "info.arts"):
         follow(follow(campus_notices, key), "info.open")
-    assert len(open_feature("affair.open")[0].contents.contents) == 4
+    assert len(open_feature("affair.open")[-1].contents.body.contents) == 4
 
     map_menu = open_feature("map.open")
     map_place = place if lang == "zh" else "Student Club Room"
@@ -774,7 +778,7 @@ def test_plain_command_still_opens_transport_but_raw_postback_cannot_run_it(
     (notice,) = replied_messages(webhook_app)
     assert "按鈕資料無效" in notice.text
     assert notice.quick_reply.items[0].action.data == encode("menu.open", "zh")
-    assert replied_messages(webhook_app, 1)[0].alt_text == "校園交通"
+    assert replied_messages(webhook_app, 1)[-1].alt_text == "校園交通"
     assert counted(webhook_app) == {"postbacks": 1, "messages": 1, "modules.bus": 1}
 
 

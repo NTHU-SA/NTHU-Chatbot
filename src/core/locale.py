@@ -18,10 +18,13 @@ COPY = {
     "result.updated": ("最後更新時間：{time} · TDX", "Last updated {time} · TDX (UTC+8)"),
     "result.published": ("最新公告日期：{date}", "Latest notice: {date}"),
     "result.jobs": (
-        "本汪幫你找到了以下校內工讀資訊！",
+        "本汪把校內徵才公告叼回來了 🐾",
         "Here are the campus job openings I found!",
     ),
-    "result.arts": ("本汪幫你找到了這些校園藝文活動！", "Here are the campus arts events I found!"),
+    "result.arts": (
+        "本汪找到這些藝文活動，有想去的嗎？",
+        "Here are the campus arts events I found!",
+    ),
     "result.notices": ("本汪幫你整理了校巴公告！", "Here are the campus shuttle notices!"),
     "result.shuttle": (
         "本汪幫你查了{day}{direction}的校巴！",
@@ -41,7 +44,7 @@ COPY = {
         "Here’s the latest library space availability!",
     ),
     "result.news": ("本汪幫你整理了圖書館消息！", "Here’s the library news!"),
-    "result.random": ("本汪幫你挑了一家，今天試試看？", "How about this spot for your next meal?"),
+    "result.random": ("本汪選了「{name}」！今天試試看？", "How about {name} for your next meal?"),
     "result.building": (
         "本汪幫你找到了{building}的餐廳！",
         "Here are the dining options at {building}!",
@@ -105,3 +108,40 @@ COPY = {
 
 def message(key, *, lang=None, **values):
     return tr(lang or current_locale.get(), *COPY[key]).format(**values)
+
+
+# 僅用於主動選擇功能。返回、刷新與分頁即使指向同一指令，也不代替使用者發言。
+CHOICE_TEXT = {
+    "transport.open": ("我想查交通資訊", "How can I get around campus?"),
+    "transport.shuttle": ("我想搭校巴！", "I’d like to take the campus shuttle."),
+    "transport.city": ("幫我查新竹市公車", "Can you check the city buses?"),
+    "transport.coach": ("豪泰 2011 還要等多久？", "When’s the next Howtai 2011?"),
+    "transport.bike": ("哪裡可以借還 YouBike？", "Where can I rent or return a YouBike?"),
+    "shuttle.notices": ("校巴最近有什麼公告？", "Any shuttle updates?"),
+    "shuttle.main_map": ("我想看校本部路線圖", "Show me the main campus routes."),
+    "shuttle.nanda_map": ("南大專車怎麼走？", "Show me the Nanda shuttle map."),
+    "shuttle.timetable": ("我想看校巴班表", "Can I see the shuttle timetable?"),
+    "info.open": ("校園最近有什麼新鮮事？", "What’s new on campus?"),
+    "info.jobs": ("最近校內哪裡在徵人呀？", "Who’s hiring on campus?"),
+    "info.arts": ("最近有什麼展覽或演出？", "Any exhibitions or shows coming up?"),
+    "affair.open": ("我想查校務資訊", "Can you help me find campus services?"),
+    "library.open": ("我想查圖書館資訊", "Can you help me with the library?"),
+    "library.spaces": ("圖書館還有空位嗎？", "Is there space at the library?"),
+    "library.news": ("圖書館最近有什麼消息？", "What’s new at the library?"),
+    "dining.open": ("肚子餓了，吃什麼好？", "I’m hungry! Where should I eat?"),
+    "dining.random": ("幫我挑一家吧！", "Pick a place for me!"),
+    "dining.directory": ("我想看附近有什麼好吃的", "What can I eat nearby?"),
+    "dining.days": ("週末有哪些餐廳有開？", "What’s open on weekends?"),
+    "map.open": ("我想看校園地圖", "Can I see a campus map?"),
+    "magic.open": ("神奇海螺，陪我玩！", "Let’s play, Magic Conch!"),
+    "magic.share": ("我想把你介紹給朋友！", "I’d like to introduce you to a friend!"),
+    "magic.story": ("講個笑話給我聽吧！", "Tell me a joke!"),
+    "magic.fortune": ("幫我抽個今日運勢！", "What’s my fortune today?"),
+    "menu.open": ("你可以幫我做什麼？", "What can you help me with?"),
+    "onboarding.start": ("用繁體中文開始吧！", "Let’s start in English!"),
+    "onboarding.open": ("我想試試新手任務！", "Let’s try the starter tasks!"),
+}
+
+
+def choice_text(action: str, lang: str | None = None) -> str:
+    return tr(lang or current_locale.get(), *CHOICE_TEXT[action])

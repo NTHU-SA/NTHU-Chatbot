@@ -1,10 +1,10 @@
 """Bus-first LINE cards for TDX and shared transport results."""
 
-from linebot.v3.messaging import FlexContainer, FlexMessage, QuickReply
+from linebot.v3.messaging import FlexContainer, FlexMessage, QuickReply, TextMessage
 
 from src.core.locale import tr, ui
 
-from .flex_theme import FLEX_THEME, bubble, button, result_card, table_row, text
+from .flex_theme import FLEX_THEME, bubble, menu_card, result_card, table_row, text
 
 
 def website(label: str, url: str) -> dict:
@@ -24,27 +24,21 @@ def transport_card(
     note: str = "",
     actions: list[dict] | None = None,
     recommend_first: bool = False,
-) -> list[FlexMessage]:
+    prompt: str = "",
+) -> list[FlexMessage | TextMessage]:
     """`recommend_first` 只在第一個選項真的是預設時才給。
 
     實心按鈕是在說「多數人要的是這個」。平行的選項（站牌、路線編號）沒有這種
     關係，強調第一個只會讓人以為自己選錯。
     """
-    contents = [
-        button(choice, primary=recommend_first and index == 0)
-        for index, choice in enumerate(choices or [])
-    ]
+    if choices:
+        card = menu_card(title, choices, primary=recommend_first, footer=actions)
+    else:
+        card = bubble(title, [], actions, emphasize_first_action=False)
     if note:
-        contents.append(text(note, size="caption", color="muted"))
-    return [
-        FlexMessage(
-            alt_text=title,
-            contents=FlexContainer.from_dict(
-                # footer 只放「返回」和官方網站，兩者都不是這張卡的主要動作。
-                bubble(title, contents, actions, emphasize_first_action=False)
-            ),
-        )
-    ]
+        card["body"]["contents"].append(text(note, size="caption", color="muted"))
+    messages = [TextMessage(text=prompt)] if prompt else []
+    return [*messages, FlexMessage(alt_text=title, contents=FlexContainer.from_dict(card))]
 
 
 def transport_disabled():

@@ -55,8 +55,6 @@ async def get(
                 continue
             title = ui(article.get("title"), article.get("title_en") or article.get("title"))
             title = title or ui("未命名公告", "Untitled notice")
-            if len(title) > 40:
-                title = title[:37] + "..."
             try:
                 dates.append(date.fromisoformat(article.get("date")))
             except TypeError, ValueError:
@@ -77,8 +75,8 @@ async def get(
         return [
             TextMessage(
                 text=ui(
-                    "目前沒有符合條件的公告，請稍後再試",
-                    "No matching announcements. Please try again later.",
+                    "本汪還沒找到這類公告，晚點再來看看吧！",
+                    "No matching announcements yet. Let’s check again later.",
                 )
             )
         ]

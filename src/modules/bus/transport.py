@@ -99,8 +99,15 @@ async def city_view(event):
     if stop not in CITY_STOPS:
         return transport_card(
             title,
+            prompt=ui("你在哪一站等車？本汪幫你看還要多久。", "Which stop are you waiting at?"),
             choices=[
-                action_data(view, ui(names[0], en), stop=k) for k, (names, en) in CITY_STOPS.items()
+                action_data(
+                    view,
+                    ui(names[0], en),
+                    display_text=ui(f"我想從{names[0]}上車", f"I’m boarding at {en}."),
+                    stop=k,
+                )
+                for k, (names, en) in CITY_STOPS.items()
             ],
             actions=[tracker, back()],
         )
