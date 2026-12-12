@@ -6,6 +6,7 @@ import pytest
 from linebot.v3.messaging import CarouselColumn, FlexContainer, PostbackAction, URIAction
 
 from src.app.handlers.command_handler import CommandHandler
+from src.app.handlers.postbacks import button_action
 from src.modules.library.library import env
 from templates.messages import help_message, open_web_chat, system_message
 from templates.messages.flex_theme import FLEX_THEME, bubble, button, carousel_message
@@ -130,7 +131,7 @@ async def test_menu_splits_at_line_carousel_limit_and_deduplicates_aliases():
             name=[f"command-{index}", f"alias-{index}"],
             title=f"Feature {index}",
             description="Description",
-            actions=[PostbackAction(label="Open", data=f"@公車/command-{index}")],
+            actions=[button_action("transport.open", "Open")],
         )(command)
     messages = await handler.auto_generate_default_menu("bus")
     assert [len(message.contents.contents) for message in messages] == [12, 1]

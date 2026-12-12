@@ -5,13 +5,14 @@
 """
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from src.app.handlers.postbacks import action_data
+from src.application.models.transport import CAMPUS_STOPS, TZ
+from src.core.locale import tr
 
 from .flex_theme import FLEX_THEME, bubble, button, text
 
-TZ = timezone(timedelta(hours=8))
 NTHUMODS_URL = "https://nthumods.com/zh/bus"
 
 BUS_TYPE_NAMES = {
@@ -51,14 +52,7 @@ SHORT_STOP = {
     "南大校區校門口右側(食品路校牆邊)": "南大",
 }
 STOP_NAMES = {
-    "北校門口": "North Gate",
-    "綜二館": "General Building II",
-    "楓林小徑": "Maple Trail",
-    "人社院&生科館": "Humanities & Life Sciences",
-    "台積館": "TSMC Building",
-    "奕園停車場": "Yiyuan Parking",
-    "教育學院大樓&南門停車場": "South Gate",
-    "南大校區校門口右側(食品路校牆邊)": "Nanda Campus",
+    **dict(CAMPUS_STOPS.values()),
     "校門": "Campus Gate",
     "校門口": "Campus Gate",
 }
@@ -92,20 +86,6 @@ NO_BUS_COPY_EN = {
     "no_runs": ("No trips in this timetable", None),
     "unknown": ("Schedule temporarily unavailable", None),
 }
-
-
-def tr(lang: str, zh: str, en: str) -> str:
-    return en if lang == "en" else zh
-
-
-def message_language(event, default: str = "zh") -> str:
-    if event.params.get("lang") in {"zh", "en"}:
-        return event.params["lang"]
-    if getattr(event, "locale", None) in {"zh", "en"}:
-        return event.locale
-    message = getattr(event, "message", "")
-    inferred = "en" if message.split(" ", 1)[0] == "@公車/transport" else default
-    return inferred if inferred in {"zh", "en"} else default
 
 
 def _color(name: str) -> str:
@@ -644,7 +624,7 @@ def bus_menu_bubble(*, expanded: bool = False, lang: str = "zh") -> dict:
     else:
         title = tr(lang, "校園接駁車", "Campus Shuttle")
         actions = [
-            menu_postback(lang, "動態查詢", "Shuttle arrivals", "shuttle.direction"),
+            menu_postback(lang, "動態查詢", "Shuttle arrivals", "transport.shuttle"),
             *shuttle_resources(lang),
         ]
     return bubble(title, [button(action, primary=i == 0) for i, action in enumerate(actions)])

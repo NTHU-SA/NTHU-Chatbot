@@ -114,9 +114,12 @@ async def build_samples() -> list[dict]:
         "bus-menu",
         "公車選單",
         "五個選項收在一張卡，不必左右滑；最後一項會跳出 LINE。",
-        bus.bus_menu(SimpleNamespace(params={})),
+        bus.bus_menu(SimpleNamespace(params={}), expanded=False),
     )
-    with patch.object(transport, "transport_enabled", return_value=True):
+    with (
+        patch.object(transport, "transport_enabled", return_value=True),
+        patch.object(bus, "transport_enabled", return_value=True),
+    ):
         add(
             "transport-entry",
             "交通資訊入口",
@@ -213,39 +216,39 @@ async def build_samples() -> list[dict]:
                     "@公車/交通市公車 lang=en stop=nanda direction=0", "preview"
                 ),
             )
-        for direction, lang in (("1", "en"), ("0", "zh")):
-            stop_names = (
-                [
-                    ("新竹轉運站", "Hsinchu Bus Station"),
-                    ("馬偕醫院", "MacKay Hospital"),
-                    ("清華大學", "NTHU"),
-                    ("陽明交大光復路", "NYCU Guangfu Road"),
-                    ("臺北轉運站", "Taipei Bus Station"),
-                ]
-                if direction == "1"
-                else [
-                    ("臺北轉運站", "Taipei Bus Station"),
-                    ("酒泉重慶路口", "Jiuquan–Chongqing Intersection"),
-                    ("陽明交大光復路", "NYCU Guangfu Road"),
-                    ("清華大學", "NTHU"),
-                    ("馬偕醫院", "MacKay Hospital"),
-                    ("新竹轉運站", "Hsinchu Bus Station"),
-                ]
+        coach_stops = {
+            1: [
+                ("新竹轉運站", "Hsinchu Bus Station"),
+                ("馬偕醫院", "MacKay Hospital"),
+                ("清華大學", "NTHU"),
+                ("陽明交大光復路", "NYCU Guangfu Road"),
+                ("臺北轉運站", "Taipei Bus Station"),
+            ],
+            0: [
+                ("臺北轉運站", "Taipei Bus Station"),
+                ("酒泉重慶路口", "Jiuquan–Chongqing Intersection"),
+                ("陽明交大光復路", "NYCU Guangfu Road"),
+                ("清華大學", "NTHU"),
+                ("馬偕醫院", "MacKay Hospital"),
+                ("新竹轉運站", "Hsinchu Bus Station"),
+            ],
+        }
+        arrivals = [
+            {
+                "StopUID": f"{direction}-{sequence}",
+                "StopSequence": sequence,
+                "StopName": {"Zh_tw": zh, "En": en},
+                "Direction": direction,
+                "StopStatus": 0,
+                "EstimateTime": seconds,
+                "SrcUpdateTime": transport_now.isoformat(),
+            }
+            for direction, stop_names in coach_stops.items()
+            for sequence, ((zh, en), seconds) in enumerate(
+                zip(stop_names, (720, 540, 360, 180, 60, 0), strict=False), start=1
             )
-            arrivals = [
-                {
-                    "StopUID": f"{direction}-{sequence}",
-                    "StopSequence": sequence,
-                    "StopName": {"Zh_tw": zh, "En": en},
-                    "Direction": int(direction),
-                    "StopStatus": 0,
-                    "EstimateTime": seconds,
-                    "SrcUpdateTime": transport_now.isoformat(),
-                }
-                for sequence, ((zh, en), seconds) in enumerate(
-                    zip(stop_names, (720, 540, 360, 180, 60, 0), strict=False), start=1
-                )
-            ]
+        ]
+        for direction, lang in (("1", "en"), ("0", "zh")):
             with (
                 patch.object(transport.tdx, "bus_arrivals", AsyncMock(return_value=arrivals)),
                 patch.object(transport, "datetime") as clock,

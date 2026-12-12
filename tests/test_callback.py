@@ -168,7 +168,7 @@ def test_a_quest_task_respects_the_disabled_switch_of_the_feature_it_runs(post, 
     """新手任務轉跑的指令也要經過停用檢查：停用中的功能不執行，任務也不打勾。"""
     webhook_app.state.module_registry = StaticModuleRegistry(disabled={"library"})
     payload = event(kind="postback")
-    payload["postback"] = {"data": "@新手/任務 n=library done=bus"}
+    payload["postback"] = {"data": encode("onboarding.task", "zh", n="library", done="bus")}
     with patch("src.modules.library.library.nthuapi.get", new=AsyncMock()) as library_api:
         assert post([payload]).status_code == 200
     library_api.assert_not_awaited()
@@ -182,7 +182,7 @@ def test_a_quest_task_respects_the_disabled_switch_of_the_feature_it_runs(post, 
 
 def test_a_quest_task_counts_the_feature_it_runs(post, webhook_app):
     payload = event(kind="postback")
-    payload["postback"] = {"data": "@新手/任務 n=bus"}
+    payload["postback"] = {"data": encode("onboarding.task", "zh", n="bus")}
     assert post([payload]).status_code == 200
     assert counted(webhook_app) == {"postbacks": 1, "modules.onboarding": 1, "modules.bus": 1}
 
@@ -250,7 +250,7 @@ def test_share_postback_returns_working_friend_and_share_links(post, webhook_app
     from templates.messages.friend_message import ADD_FRIEND_URL, SHARE_URL
 
     payload = event(kind="postback")
-    payload["postback"] = {"data": "@神奇海螺/分享給好友"}
+    payload["postback"] = {"data": encode("magic.share", "zh")}
     assert post([payload]).status_code == 200
     messages = replied_messages(webhook_app)
     assert [message.type for message in messages] == ["text", "flex"]
@@ -414,9 +414,8 @@ def test_unlinked_bilingual_transport_through_signed_webhook(post, webhook_app, 
     refreshed = tap(quick(coach, 0))
     assert refreshed == coach
     assert tap(quick(refreshed, -1)) == menu
-    assert tap("@公車/語言 lang=zh")["altText"] == "校園交通"
-    # direction 只決定哪一張在前面，舊連結仍然先看到它要的那一邊。
-    reverse = tap("@公車/交通客運 stop=mackay direction=0 lang=en")
+    assert tap(encode("transport.open", "zh"))["altText"] == "校園交通"
+    reverse = tap(encode("transport.coach", "en", direction=0))
     assert [card["body"]["contents"][0]["text"] for card in reverse["contents"]["contents"]] == [
         "To Hsinchu Bus Station",
         "To Taipei Bus Station",
@@ -576,9 +575,6 @@ def test_registered_features_round_trip_with_the_real_dispatcher(
     assert ("/locations", {"name": place, "fuzzy": True}) in api_calls
     assert location[0].title == ("Student Club Room" if lang == "en" else place)
     follow(location, "map.open")
-    historical = tap(f"@地圖/地點 query=Main_space_Library lang={lang}")
-    assert historical[0].type == "location"
-    assert ("/locations", {"name": "Main Library", "fuzzy": True}) in api_calls
 
     library = open_feature("library.open")
     spaces = follow(library, "library.spaces")
@@ -741,3 +737,24 @@ def test_rich_menu_lookup_is_bounded_and_falls_back_to_chinese(post, webhook_app
     assert replied_messages(webhook_app, -1)[0].alt_text == "Campus assistant help"
     api.get_rich_menu_id_of_user.assert_awaited_once_with("user-1")
     api.get_rich_menu.assert_not_awaited()
+
+
+def test_plain_command_still_opens_transport_but_raw_postback_cannot_run_it(
+    post, webhook_app, monkeypatch
+):
+    monkeypatch.setenv("TRANSPORT_ENABLED", "true")
+    assert post([postback_event("@公車"), event(text="@公車", event_id="text")]).status_code == 200
+    (notice,) = replied_messages(webhook_app)
+    assert "按鈕資料無效" in notice.text
+    assert notice.quick_reply.items[0].action.data == encode("menu.open", "zh")
+    assert replied_messages(webhook_app, 1)[0].alt_text == "校園交通"
+    assert counted(webhook_app) == {"postbacks": 1, "messages": 1, "modules.bus": 1}
+
+
+def test_free_text_cannot_override_rich_menu_language(post, webhook_app):
+    api = webhook_app.state.messaging_api
+    api.get_rich_menu_id_of_user.return_value = SimpleNamespace(rich_menu_id="richmenu-fake")
+    api.get_rich_menu.return_value = SimpleNamespace(name="menu-main-en:test")
+    assert post([event(text="lang=zh")]).status_code == 200
+    (card,) = replied_messages(webhook_app)
+    assert "lang=en" in card.contents.footer.contents[0].action.uri

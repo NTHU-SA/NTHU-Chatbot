@@ -459,10 +459,10 @@ def test_direction_actions_live_only_in_the_quick_reply():
     ]
 
 
-def test_english_direction_actions_preserve_language_and_filters():
-    message = bus.select_route(
-        SimpleNamespace(params={"lang": "en", "route": "main", "day": "weekend"})
-    )[0]
+async def test_english_direction_actions_preserve_language_and_filters():
+    (message,) = await bus.command_handler.process_message(
+        "@shuttle/direction route=main day=weekend", None
+    )
     actions = [item.action for item in message.quick_reply.items]
     assert [action.label for action in actions[:2]] == [
         "⬆️ Uphill · TSMC",
@@ -495,8 +495,8 @@ async def test_stop_selection_stays_a_quick_reply_only():
     assert [item.action.data for item in messages[0].quick_reply.items] == [
         encode("shuttle.arrivals", "zh", direction="down", stop="north"),
         encode("shuttle.arrivals", "zh", direction="down", stop="south"),
-        encode("shuttle.direction", "zh"),
         encode("transport.shuttle", "zh"),
+        encode("transport.open", "zh"),
     ]
 
 
@@ -558,7 +558,7 @@ def detailed_schedule(line="main_red"):
 def test_selected_stop_time_and_canonical_lines_are_preserved_without_mutation():
     schedules = [detailed_schedule("main_red"), detailed_schedule("nanda_route_2")]
     original = copy.deepcopy(schedules)
-    result = bus._stop_arrivals(schedules, "綜二館")
+    result = bus._stop_arrivals(schedules)
     assert [item["line"] for item in result] == ["main_red", "nanda_route_2"]
     assert all(item["dep_time"] == "8:05" and item["arrive_time"] == "08:10" for item in result)
     result[0]["description"] = "changed"
@@ -566,14 +566,14 @@ def test_selected_stop_time_and_canonical_lines_are_preserved_without_mutation()
 
 
 def test_full_stop_sequence_is_carried_for_the_route_preview():
-    result = bus._stop_arrivals([detailed_schedule()], "綜二館")
+    result = bus._stop_arrivals([detailed_schedule()])
     assert result[0]["stops"] == ["北校門口", "綜二館"]
 
 
 def test_missing_route_is_not_inferred_from_vehicle_type():
     schedule = detailed_schedule()
     del schedule["dep_info"]["line"]
-    result = bus._stop_arrivals([schedule], "綜二館")
+    result = bus._stop_arrivals([schedule])
     assert result[0]["line"] == ""
 
 
@@ -581,20 +581,20 @@ def test_the_stop_time_comes_from_the_top_level_arrive_time():
     """`stops_time` 只拿來列站名；到站時間以 API 依 `stop` 算好的頂層欄位為準。"""
     schedule = detailed_schedule()
     schedule["arrive_time"] = "08:11"
-    assert bus._stop_arrivals([schedule], "綜二館")[0]["arrive_time"] == "08:11"
+    assert bus._stop_arrivals([schedule])[0]["arrive_time"] == "08:11"
 
 
 def test_missing_arrival_time_is_an_explicit_error():
     schedule = detailed_schedule()
     del schedule["arrive_time"]
     with pytest.raises(ValueError, match="omitted the arrival time"):
-        bus._stop_arrivals([schedule], "綜二館")
+        bus._stop_arrivals([schedule])
 
 
 @pytest.mark.parametrize("response", [None, {}, {"schedules": []}])
 def test_invalid_schedule_response_is_an_explicit_error(response):
     with pytest.raises(ValueError, match="Invalid bus schedule response"):
-        bus._stop_arrivals(response, "綜二館")
+        bus._stop_arrivals(response)
 
 
 def test_dynamic_text_with_quotes_and_newlines_stays_a_valid_flex_container():
@@ -663,13 +663,13 @@ async def test_day_bounds_reuse_the_shared_cache_and_read_the_whole_day():
     assert "details" not in get.await_args.kwargs["params"]
 
 
-async def test_legacy_postback_filters_are_translated_to_canonical_query_parameters():
+async def test_obsolete_card_filters_do_not_change_the_query():
     with patch.object(bus.nthuapi, "get", new=AsyncMock(return_value=[])) as get:
         await bus.query_stop_bus(
             SimpleNamespace(params={"stop_name": "綜二館", "bus_type": "main", "limits": "99"})
         )
     params = get.await_args_list[0].kwargs["params"]
-    assert params["route"] == "main"
+    assert params["route"] == "all"
     assert params["limit"] == bus.API_FETCH_LIMIT
     assert "bus_type" not in params
     assert "limits" not in params
@@ -767,7 +767,7 @@ async def test_invalid_schedule_is_logged_and_reported_by_command_handler():
     assert result == "處理訊息時發生錯誤，請稍後再試。"
 
 
-async def test_all_directions_are_labeled_and_canonical_filters_override_legacy_aliases():
+async def test_all_directions_are_labeled_and_route_is_preserved():
     with (
         patch.object(bus.nthuapi, "get", new=AsyncMock(return_value=[detailed_schedule()])) as get,
         patch.object(bus, "datetime") as clock,
@@ -779,9 +779,7 @@ async def test_all_directions_are_labeled_and_canonical_filters_override_legacy_
                     "stop_name": "綜二館",
                     "direction": "all",
                     "route": "main",
-                    "bus_type": "nanda",
                     "limit": "1",
-                    "limits": "10",
                 }
             )
         )

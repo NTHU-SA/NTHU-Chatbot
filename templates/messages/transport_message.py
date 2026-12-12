@@ -2,8 +2,9 @@
 
 from linebot.v3.messaging import FlexContainer, FlexMessage, QuickReply
 
-from .bus_message import tr
-from .flex_theme import FLEX_THEME, bubble, button, inset, text
+from src.core.locale import tr, ui
+
+from .flex_theme import FLEX_THEME, bubble, button, text
 
 
 def website(label: str, url: str) -> dict:
@@ -20,7 +21,6 @@ def transport_card(
     title: str,
     *,
     choices: list[dict] | None = None,
-    rows: list[tuple[str, str]] | None = None,
     note: str = "",
     actions: list[dict] | None = None,
     recommend_first: bool = False,
@@ -30,15 +30,10 @@ def transport_card(
     實心按鈕是在說「多數人要的是這個」。平行的選項（站牌、路線編號）沒有這種
     關係，強調第一個只會讓人以為自己選錯。
     """
-    contents = []
-    for label, value in rows or []:
-        contents.append(
-            inset([text(value, size="value", weight="bold"), text(label, color="muted")])
-        )
-    contents.extend(
-        button(choice, primary=recommend_first and not rows and index == 0)
+    contents = [
+        button(choice, primary=recommend_first and index == 0)
         for index, choice in enumerate(choices or [])
-    )
+    ]
     if note:
         contents.append(text(note, size="caption", color="muted"))
     return [
@@ -50,6 +45,13 @@ def transport_card(
             ),
         )
     ]
+
+
+def transport_disabled():
+    return transport_card(
+        ui("交通資訊", "Transport"),
+        note=ui("交通資訊尚未開放。", "The transport menu is currently unavailable."),
+    )
 
 
 def _table_card(title, rows, *, note="", heading="", columns=(), widths=(3, 2)) -> dict:
