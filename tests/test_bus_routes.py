@@ -49,6 +49,15 @@ def cards(arrivals, stop="綜二館", direction="上山", now=NOON):
     return bus_arrival_carousel(arrivals, stop, direction, now)["contents"]
 
 
+def timetable_rows(card):
+    return [
+        [cell["text"] for cell in row["contents"]]
+        for group in card["body"]["contents"]
+        for row in group.get("contents", [])
+        if row.get("layout") == "horizontal"
+    ]
+
+
 def body_text(card):
     return [item.get("text", "") for item in card["body"]["contents"] if item["type"] == "text"]
 
@@ -70,7 +79,7 @@ def test_each_route_becomes_one_card_in_fixed_colour_order():
         CARD_ROUTE_LABEL["blue"],
     ]
     for card, family in zip(result, ("red", "green", "blue"), strict=True):
-        assert card["header"]["backgroundColor"] == FLEX_THEME["routes"][family]["tint"]
+        assert card["header"]["backgroundColor"] == FLEX_THEME["colors"]["tint"]
         assert card["header"]["contents"][0]["color"] == FLEX_THEME["routes"][family]["ink"]
         assert card["body"]["contents"][0]["color"] == FLEX_THEME["routes"][family]["ink"]
 
@@ -104,7 +113,11 @@ def test_same_line_collapses_into_one_card_with_later_arrivals_listed():
     assert len(result) == 1
     rows = body_text(result[0])
     assert rows[0] == "預計 12:10 到站"
-    assert "後續到站 12:25 · 12:40" in rows
+    assert timetable_rows(result[0]) == [
+        ["校門發車", "12:05"],
+        ["本站後續到站", "12:25\u200212:40"],
+    ]
+    assert "依班表推估" in result[0]["header"]["contents"][1]["text"]
 
 
 def test_unknown_route_keeps_the_departure_on_a_neutral_card():
@@ -152,8 +165,8 @@ def test_stops_line_marks_the_user_stop_and_keeps_the_prefix():
 
 def test_departure_stop_and_time_survive_the_redesign():
     """發車站點與時間是部長指名要留的欄位。"""
-    rows = body_text(cards([arrival(dep_stop="台積館", dep_time="12:05")])[0])
-    assert "台積 12:05 發車" in rows
+    card = cards([arrival(dep_stop="台積館", dep_time="12:05")])[0]
+    assert timetable_rows(card) == [["台積發車", "12:05"]]
 
 
 # ─────────────────────── 備註分流 ───────────────────────
@@ -219,7 +232,7 @@ def test_suspended_departures_never_reach_a_card():
     )
     rows = body_text(container["contents"][0])
     assert rows[0] == "預計 12:10 到站"
-    assert not any("12:40" in row for row in rows)
+    assert timetable_rows(container["contents"][0]) == [["校門發車", "12:05"]]
 
 
 # ─────────────────────── 沒有車的三種情況 ───────────────────────
@@ -334,8 +347,7 @@ def test_limit_applies_per_line_so_a_frequent_line_does_not_hide_the_others():
     container = bus_reply(arrivals, "綜二館", "上山", limit=2, now=NOON, **BOUNDS)
     titles = [card["header"]["contents"][0]["text"] for card in container["contents"]]
     assert titles == [CARD_ROUTE_LABEL[key] for key in ("red", "green", "blue")]
-    assert "後續到站 12:20" in body_text(container["contents"][0])
-    assert not any("12:30" in row for row in body_text(container["contents"][0]))
+    assert timetable_rows(container["contents"][0])[1] == ["本站後續到站", "12:20"]
 
 
 def test_limit_counts_departures_that_actually_run():
@@ -344,7 +356,7 @@ def test_limit_counts_departures_that_actually_run():
     container = bus_reply(arrivals, "綜二館", "上山", limit=2, now=NOON, **BOUNDS)
     rows = body_text(container["contents"][0])
     assert rows[0] == "預計 12:20 到站"
-    assert "後續到站 12:30" in rows
+    assert timetable_rows(container["contents"][0])[1] == ["本站後續到站", "12:30"]
 
 
 def test_a_named_service_day_is_shown_as_a_timetable_not_judged_against_today():
@@ -359,6 +371,7 @@ def test_a_named_service_day_is_shown_as_a_timetable_not_judged_against_today():
         last_time=None,
     )
     assert container["type"] == "carousel"
+    assert "還有" not in str(container)
 
 
 def test_a_named_service_day_keeps_departures_suspended_on_another_weekday():
@@ -387,8 +400,8 @@ def test_menu_fits_five_options_on_one_card_without_scrolling():
     bubble = bus_menu_bubble()
     buttons = [item for item in bubble["body"]["contents"] if item["type"] == "button"]
     assert [button["action"]["label"] for button in buttons] == [
-        "動態查詢",
-        "接駁車公告",
+        "查校巴到站",
+        "校巴公告",
         "校本部路線圖",
         "南大專車路線圖",
         "NTHUMods 公車查詢",
@@ -418,7 +431,8 @@ def test_arrival_cards_translate_fixed_ui_copy_but_keep_source_notes():
     assert card_en["header"]["contents"][0]["text"] == "Red line"
     assert rows[0] == "Arrives at 12:10"
     assert any("In 10 min" in row and "Mid-size shuttle" in row for row in rows)
-    assert any("General Building II" in row or "Departs" in row for row in rows)
+    assert timetable_rows(card_en) == [["Departs Campus Gate", "12:05"]]
+    assert "Based on schedule" in card_en["header"]["contents"][1]["text"]
     assert "週五停駛" in rows
 
 
@@ -444,7 +458,7 @@ def test_each_line_gets_its_own_colour_block_not_one_crowded_row():
 def test_direction_card_warns_that_national_holidays_follow_announcements():
     """資料沒有國定假日：班表會照平日顯示，要讓人知道該去看公告。"""
     rows = [item for item in direction_bubble()["body"]["contents"] if item["type"] == "text"]
-    assert any("國定假日" in row["text"] and "最新資訊" in row["text"] for row in rows)
+    assert any("國定假日" in row["text"] and "校巴公告" in row["text"] for row in rows)
 
 
 def test_direction_actions_live_only_in_the_quick_reply():
@@ -461,7 +475,7 @@ def test_direction_actions_live_only_in_the_quick_reply():
 
 async def test_english_direction_actions_preserve_language_and_filters():
     (message,) = await bus.command_handler.process_message(
-        "@shuttle/direction route=main day=weekend", None
+        "@transport/shuttle route=main day=weekend", None
     )
     actions = [item.action for item in message.quick_reply.items]
     assert [action.label for action in actions[:2]] == [
@@ -760,9 +774,7 @@ async def test_invalid_schedule_is_logged_and_reported_by_command_handler():
         patch.object(bus.nthuapi, "get", new=AsyncMock(return_value=[schedule])),
         patch.object(command_logger, "error") as error,
     ):
-        result = await command_handler.process_message(
-            "@公車/查詢站點與方向 stop_name=台積館", "user"
-        )
+        result = await command_handler.process_message("@公車/校巴到站 stop_name=台積館", "user")
     error.assert_called_once()
     assert result == "處理訊息時發生錯誤，請稍後再試。"
 
@@ -791,14 +803,18 @@ async def test_all_directions_are_labeled_and_route_is_preserved():
 
 async def test_announcements_come_from_the_bus_board_not_the_catch_all_one():
     """事務組「最新公告」混著垃圾清運與環境消毒，公車有自己的看板。"""
-    with patch.object(bus.announcecrawler, "get", new=AsyncMock()) as get:
+    with patch.object(
+        bus.announcecrawler, "get", new=AsyncMock(return_value=[SimpleNamespace()])
+    ) as get:
         await bus.bus_announce(SimpleNamespace(params={}))
-    get.assert_awaited_once_with("事務組", "校園公車暨巡迴公車公告", alttext="清華校園情報員")
+    get.assert_awaited_once_with(
+        "事務組", "校園公車暨巡迴公車公告", alttext="校巴公告", intro="本汪幫你整理了校巴公告！"
+    )
 
 
 @pytest.mark.parametrize(
     "command",
-    ["@公車/接駁車", "@公車/交通校車 day=weekday", "@公車/交通校車 day=weekday direction=up"],
+    ["@公車/校巴", "@公車/校巴 day=weekday", "@公車/校巴 day=weekday direction=up"],
 )
 async def test_the_direction_card_always_offers_a_way_out(command, monkeypatch):
     monkeypatch.setenv("TRANSPORT_ENABLED", "true")
@@ -810,7 +826,7 @@ async def test_the_direction_card_always_offers_a_way_out(command, monkeypatch):
     labels = [item.action.label for item in messages[0].quick_reply.items]
     assert labels[:2] == ["⬆️ 我要上山（台積館/南大校區）", "⬇️ 我要下山（北校門/綜二）"]
     assert "返回交通" in labels
-    assert "接駁車公告" in labels
+    assert "校巴公告" in labels
 
 
 async def test_choosing_a_timetable_then_a_direction_keeps_the_timetable(monkeypatch):
@@ -819,6 +835,6 @@ async def test_choosing_a_timetable_then_a_direction_keeps_the_timetable(monkeyp
 
     monkeypatch.setenv("TRANSPORT_ENABLED", "true")
 
-    messages = await command_handler.process_message("@公車/交通校車 day=weekday", "test")
+    messages = await command_handler.process_message("@公車/校巴 day=weekday", "test")
     uphill = messages[0].quick_reply.items[0].action.data
     assert "day=weekday" in uphill and "direction=up" in uphill

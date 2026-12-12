@@ -17,14 +17,19 @@ from templates.messages.onboarding_message import (
     reward_text,
     welcome_messages,
 )
-
-MAX_REPLY_MESSAGES = 5  # LINE 一次回覆最多五則
+from templates.messages.result_message import MAX_REPLY_MESSAGES
 
 
 @command_handler.add_default_menu()
 def restart(event):
     """直接輸入「@新手」從頭來。指令事件拿不到 LINE 的顯示名稱，用沒有名字的問候。"""
     return welcome_messages(None)
+
+
+@command_handler.add_command("開始")
+def begin(event):
+    """語言由選項的 lang 帶入，後續所有任務和功能按鈕沿用。"""
+    return [TextMessage(text=message("onboarding.welcome")), progress_message(set())]
 
 
 @command_handler.add_command("任務")

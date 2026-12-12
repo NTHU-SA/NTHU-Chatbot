@@ -1,7 +1,7 @@
 from src.app.handlers.postbacks import action_data
 from src.core.locale import ui
 
-from .flex_theme import FLEX_THEME, bubble, inset, text
+from .flex_theme import FLEX_THEME, bubble, inset, result_card, table_row, text
 
 LIBRARY_NAMES = {
     "總館": "Main Library",
@@ -11,44 +11,24 @@ LIBRARY_NAMES = {
 
 
 def library_space_bubble(spaces: list[dict]) -> dict:
-    rows = [
-        {
-            "type": "box",
-            "layout": "horizontal",
-            "contents": [
-                text(ui("空間區域", "Space"), color="muted", flex=3),
-                text(ui("尚有空間", "Available"), color="muted", align="end", flex=1),
-            ],
-        }
-    ]
+    widths = (5, 2)
+    rows = [table_row((ui("空間區域", "Space"), ui("剩餘數量", "Available")), widths, heading=True)]
     for space in spaces:
-        count = space["count"] if "count" in space else "-"
-        name = space.get("zonename") or "-"
+        rows.append({"type": "separator", "color": FLEX_THEME["colors"]["line"]})
+        name = space.get("zonename") or "—"
         display_name = ui(name, space.get("zonename_en") or LIBRARY_NAMES.get(name, name))
-        rows.append(
-            inset(
-                [
-                    text(display_name, flex=3),
-                    text(
-                        str(count), size="value", weight="bold", color="brand", align="end", flex=1
-                    ),
-                ],
-                layout="horizontal",
-                paddingAll=FLEX_THEME["spacing"]["row"],
-                cornerRadius=FLEX_THEME["radii"]["row"],
-            )
-        )
-    card = bubble(
+        count = space.get("count")
+        rows.append(table_row((display_name, count if count is not None else "—"), widths))
+    card = result_card(
         ui("圖書館空間現況", "Library space availability"),
         rows,
-        [
+        table=True,
+        actions=[
             {
                 "type": "uri",
                 "label": ui("預約空間", "Reserve"),
                 "uri": "https://libsms.lib.nthu.edu.tw/build/",
             },
-            action_data("library.spaces", ui("更新資訊", "Refresh")),
-            action_data("library.open", ui("回到首頁", "Library menu")),
         ],
     )
     card["header"]["contents"][0]["action"] = {
@@ -56,7 +36,6 @@ def library_space_bubble(spaces: list[dict]) -> dict:
         "label": ui("圖書館預約系統", "Reservations"),
         "uri": "https://libsms.lib.nthu.edu.tw/build/",
     }
-    card["body"]["spacing"] = FLEX_THEME["spacing"]["item_gap"]
     return card
 
 

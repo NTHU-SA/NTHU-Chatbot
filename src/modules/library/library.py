@@ -1,6 +1,6 @@
-import datetime
 import json
 import urllib.parse
+from datetime import datetime
 from email.utils import parsedate_to_datetime
 
 from jinja2 import Environment, FileSystemLoader
@@ -17,10 +17,12 @@ from linebot.v3.messaging import (
 
 from src.app.handlers.command_handler import command_handler
 from src.app.handlers.postbacks import action_data, button_action
-from src.core.locale import ui
+from src.application.models.transport import TZ
+from src.core.locale import message, ui
 from src.utils import nthuapi
 from templates.messages.flex_theme import bubble, carousel_message, text
 from templates.messages.library_message import library_info_bubble, library_space_bubble
+from templates.messages.result_message import query_time, result_reply
 
 templates_path = "src/modules/library/templates"
 
@@ -37,31 +39,23 @@ LIBRARY_API_ENDPOINT = "/libraries"
     name="空間狀況",
     menu_key="library.spaces",
     title="圖書館空間狀況",
-    description="點擊這裡查詢圖書館各空間的使用狀況。",
+    description="查看各區剩餘空間，還能直接預約。",
     actions=[button_action("library.spaces", "空間狀況")],
 )
 async def lib_space_flex_message(event):
     data = await nthuapi.get(LIBRARY_API_ENDPOINT + "/spaces", cache=False)
+    controls = QuickReply(
+        items=[
+            QuickReplyItem(action=button_action("library.spaces", message("nav.refresh"))),
+            QuickReplyItem(action=button_action("library.open", ui("返回圖書館", "Library menu"))),
+        ]
+    )
     if not data:
-        message = ui(
+        error = ui(
             "目前沒有圖書館空間資料，請稍後再試",
             "Space availability is unavailable. Please try again.",
         )
-        return [
-            TextMessage(
-                text=message,
-                quick_reply=QuickReply(
-                    items=[
-                        QuickReplyItem(
-                            action=button_action("library.spaces", ui("更新資訊", "Refresh"))
-                        ),
-                        QuickReplyItem(
-                            action=button_action("library.open", ui("回到首頁", "Library menu"))
-                        ),
-                    ]
-                ),
-            )
-        ]
+        return [TextMessage(text=error, quick_reply=controls)]
     # 讀取並渲染 Jinja 模板
     template = env.get_template("library_space.json.jinja")
     flex_template_str = template.render(spaces=data)
@@ -69,15 +63,16 @@ async def lib_space_flex_message(event):
     result = FlexMessage(
         alt_text=ui("圖書館空間現況", "Library space availability"),
         contents=FlexContainer.from_dict(flex_template),
+        quick_reply=controls,
     )
-    return [result]
+    return result_reply([result], message("result.spaces"), query_time(datetime.now(TZ)))
 
 
 @command_handler.add_command_with_menu(
     name="圖書館消息",
     menu_key="library.news",
     title="圖書館最新消息",
-    description="點擊這裡查看圖書館發布的最新消息。",
+    description="看看圖書館最近有哪些公告和活動。",
     actions=[button_action("library.news", "圖書館消息", type="news", page="1")],
 )
 def rss_news_menu(event):  # 這個函數只是為了創建菜單，實際消息由 rss 函數處理
@@ -160,7 +155,7 @@ async def lib_news_message(rss, page_num):
             ),
         )
     )
-    return template_list
+    return result_reply(template_list, message("result.news"))
 
 
 def convert_datetime_string(datetime_string):
@@ -168,7 +163,7 @@ def convert_datetime_string(datetime_string):
         datetime_obj = parsedate_to_datetime(datetime_string)
     except TypeError, ValueError, OverflowError:
         try:
-            datetime_obj = datetime.datetime.fromisoformat(datetime_string)
+            datetime_obj = datetime.fromisoformat(datetime_string)
         except TypeError, ValueError:
             return ui("未知", "Unknown")
     return datetime_obj.strftime(ui("%Y 年 %m 月 %d 日", "%Y-%m-%d"))
@@ -194,7 +189,7 @@ def libxmltemplate(data, page_num=1):
         col = CarouselColumn(
             thumbnail_image_url=thumbnail_image_url,
             title=title,
-            text=ui("發佈日期： ", "Published: ") + published_date,
+            text=ui("發布日期：", "Published: ") + published_date,
             actions=[
                 URIAction(
                     label=ui("更多資訊", "Read more"),

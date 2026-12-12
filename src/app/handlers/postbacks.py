@@ -11,16 +11,16 @@ from src.core.locale import current_locale
 
 COMMANDS = {
     "transport.open": "@公車",
-    "transport.shuttle": "@公車/接駁車",
+    "transport.shuttle": "@公車/校巴",
     "transport.city": "@公車/交通市公車",
     "transport.coach": "@公車/交通客運",
     "transport.bike": "@公車/交通YouBike",
-    "shuttle.stops": "@公車/選擇站點",
-    "shuttle.arrivals": "@公車/查詢站點與方向",
-    "shuttle.timetable": "@公車/交通班表",
-    "shuttle.notices": "@公車/最新公車資訊公告",
-    "shuttle.main_map": "@公車/校本部公車",
-    "shuttle.nanda_map": "@公車/南大專車",
+    "shuttle.stops": "@公車/校巴站點",
+    "shuttle.arrivals": "@公車/校巴到站",
+    "shuttle.timetable": "@公車/校巴班表",
+    "shuttle.notices": "@公車/校巴公告",
+    "shuttle.main_map": "@公車/校本部路線圖",
+    "shuttle.nanda_map": "@公車/南大專車路線圖",
     "info.open": "@公佈欄",
     "affair.open": "@校務專區",
     "map.open": "@地圖",
@@ -29,13 +29,14 @@ COMMANDS = {
     "dining.open": "@學生餐廳",
     "menu.open": "@選單",
     "onboarding.open": "@新手",
+    "onboarding.start": "@新手/開始",
     "onboarding.task": "@新手/任務",
     "library.spaces": "@圖書館/空間狀況",
     "library.news": "@圖書館/rss",
     "info.jobs": "@公佈欄/清華校內工讀",
     "info.arts": "@公佈欄/清華藝文活動",
     "map.location": "@地圖/地點",
-    "magic.share": "@神奇海螺/分享給好友",
+    "magic.share": "@神奇海螺/分享清華校園情報員",
     "magic.story": "@神奇海螺/笑一下",
     "magic.fortune": "@神奇海螺/今日運勢",
     "dining.random": "@學生餐廳/隨機餐廳",
@@ -48,7 +49,7 @@ COMMANDS = {
 ENGLISH_COMMANDS = {
     "@" + action.replace(".", "/").removesuffix("/open"): command
     for action, command in COMMANDS.items()
-} | {"@shuttle/direction": "@公車/動態公車查詢"}
+}
 
 LANGUAGES = {"en", "zh"}
 SHUTTLE_FILTERS = {
@@ -192,7 +193,7 @@ def text_language(text: str) -> str | None:
     lang = values.get("lang")
     if lang in LANGUAGES:
         return lang
-    if head in ENGLISH_COMMANDS or head == "@公車/transport":
+    if head in ENGLISH_COMMANDS:
         return "en"
     return None
 

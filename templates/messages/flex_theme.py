@@ -17,14 +17,14 @@ class FlexTheme(TypedDict):
 
 FLEX_THEME: FlexTheme = {
     "colors": {
-        "background": "#F3F1F7",
+        "background": "#F5F5F5",
         "surface": "#FFFFFF",
-        "tint": "#E9E4F1",
-        "selected": "#E6E0F0",
+        "tint": "#E1DDE8",
+        "selected": "#E1DDE8",
         "brand": "#7362A2",
-        "text": "#2D2935",
-        "muted": "#696173",
-        "line": "#DED9E7",
+        "text": "#000000",
+        "muted": "#2D2D2D",
+        "line": "#E1DDE8",
         # 收費提醒的警示色：紅線的紅會在藍線卡上被誤讀成路線色。字色在底色上對比 ≥ 4.5
         "warning": "#A35600",
         "warning_tint": "#FDF0E2",
@@ -44,18 +44,18 @@ FLEX_THEME: FlexTheme = {
         "arrival": "xxl",
     },
     "spacing": {
-        "header": "20px",
-        "body": "20px",
-        "footer": "16px",
-        "inset": "16px",
-        "row": "12px",
+        "header": "14px",
+        "body": "16px",
+        "footer": "12px",
+        "inset": "12px",
+        "row": "10px",
         # 表格列的上下留白。沒有它，文字會直接貼著分隔線。
-        "table_row": "10px",
+        "table_row": "7px",
+        "subtitle_gap": "4px",
         "badge_y": "4px",
         "badge_x": "8px",
-        "section_gap": "lg",
-        "item_gap": "sm",
-        "button_margin": "md",
+        "section_gap": "10px",
+        "item_gap": "8px",
     },
     "radii": {"inset": "16px", "row": "12px", "badge": "12px"},
     "components": {
@@ -169,6 +169,49 @@ def bubble(
             ],
         }
     return result
+
+
+def table_row(cells, widths, *, heading=False) -> dict:
+    """共用表格列。第一欄放名稱，其餘欄位靠右，欄位數與寬度必須一一對應。"""
+    contents = []
+    for index, (value, width) in enumerate(zip(cells, widths, strict=True)):
+        numeric = index > 0 and not heading
+        contents.append(
+            text(
+                str(value),
+                flex=width,
+                size="caption" if heading else "body",
+                weight="bold" if numeric else "regular",
+                color="brand" if numeric else "muted" if heading else "text",
+                align="end" if index else "start",
+            )
+        )
+    return {
+        "type": "box",
+        "layout": "horizontal",
+        "spacing": FLEX_THEME["spacing"]["item_gap"],
+        "paddingTop": FLEX_THEME["spacing"]["table_row"],
+        "paddingBottom": FLEX_THEME["spacing"]["table_row"],
+        "contents": contents,
+    }
+
+
+def result_card(
+    title: str,
+    contents: list[dict],
+    *,
+    subtitle: str = "",
+    table: bool = False,
+    actions: list[dict] | None = None,
+) -> dict:
+    """查詢卡共用標題與白底。表格只靠列內留白，分隔線兩側不再疊加段距。"""
+    card = bubble(title, contents, actions)
+    if subtitle:
+        card["header"]["spacing"] = FLEX_THEME["spacing"]["subtitle_gap"]
+        card["header"]["contents"].append(text(subtitle, size="caption", color="muted"))
+    card["styles"]["body"]["backgroundColor"] = FLEX_THEME["colors"]["surface"]
+    card["body"]["spacing"] = "none" if table else FLEX_THEME["spacing"]["item_gap"]
+    return card
 
 
 def carousel_message(

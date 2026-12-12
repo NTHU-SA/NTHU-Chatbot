@@ -26,6 +26,7 @@ from templates.messages.bus_message import (
     short_stop,
     shuttle_resources,
 )
+from templates.messages.result_message import query_time, result_reply
 from templates.messages.transport_message import transport_card, transport_disabled
 
 STATIC_URL = "https://data.nthusa.tw"
@@ -64,7 +65,7 @@ def shuttle_filters(params):
 
 
 def shuttle_quick_reply():
-    action = button_action("transport.shuttle", ui("返回接駁車", "Back to shuttle"))
+    action = button_action("transport.shuttle", ui("返回校巴", "Back to shuttle"))
     return QuickReply(items=[QuickReplyItem(action=action)])
 
 
@@ -142,7 +143,6 @@ async def _day_bounds(
 
 
 @command_handler.add_default_menu()
-@command_handler.add_command("語言")
 def bus_menu(event, *, expanded: bool | None = None):
     if expanded is None:
         expanded = transport_enabled()
@@ -150,28 +150,14 @@ def bus_menu(event, *, expanded: bool | None = None):
     return [
         FlexMessage(
             alt_text=(
-                ui("校園交通", "Transport") if expanded else ui("校園接駁車", "Campus Shuttle")
+                ui("校園交通", "Transport") if expanded else ui("校園公車", "Campus Shuttle")
             ),
             contents=FlexContainer.from_dict(bus_menu_bubble(expanded=expanded, lang=lang)),
         )
     ]
 
 
-@command_handler.add_command("交通|transport")
-def transport_menu(event):
-    return bus_menu(event, expanded=True) if transport_enabled() else transport_disabled()
-
-
-@command_handler.add_command("交通校車")
-async def campus_view(event):
-    if not transport_enabled():
-        return transport_disabled()
-    if not shuttle_stop_name(event.params):
-        return select_route(event)
-    return await query_stop_bus(event)
-
-
-@command_handler.add_command("交通班表")
+@command_handler.add_command("校巴班表")
 def campus_day_menu(event):
     if not transport_enabled():
         return transport_disabled()
@@ -184,7 +170,7 @@ def campus_day_menu(event):
         key = "shuttle.arrivals"
         params.update(shuttle_stop_params(stop_name), direction=raw.get("direction", "up"))
     return transport_card(
-        ui("校車班表", "Shuttle timetable"),
+        ui("校巴班表", "Shuttle timetable"),
         choices=[
             action_data(key, ui(zh, en), **params, day=day)
             for day, zh, en in [
@@ -198,13 +184,7 @@ def campus_day_menu(event):
     )
 
 
-@command_handler.add_command_with_menu(
-    name="動態公車查詢|接駁車",
-    menu_key="transport.shuttle",
-    title="🚌 動態公車查詢",
-    description="點擊這裡查詢各站點公車到站時間",
-    actions=[button_action("transport.shuttle", "動態公車查詢")],
-)
+@command_handler.add_command("校巴")
 def select_route(event):
     """方向卡的選項與相關連結都放在 Quick Reply。
 
@@ -240,7 +220,7 @@ def select_route(event):
     ]
 
 
-@command_handler.add_command("選擇站點")
+@command_handler.add_command("校巴站點")
 async def select_stops(event):
     params = event.params
     direction = params.get("direction", "up")
@@ -274,9 +254,7 @@ async def select_stops(event):
                 action=button_action(
                     "shuttle.arrivals",
                     label[:20],
-                    display_text=ui(
-                        f"查詢{stop_name}站點公車", f"Check shuttle arrivals at {label}"
-                    ),
+                    display_text=ui(f"查詢{stop_name}的校巴", f"Check shuttle arrivals at {label}"),
                     direction=direction,
                     **shuttle_stop_params(stop_name),
                     **preserved,
@@ -304,7 +282,7 @@ async def select_stops(event):
     return [
         TextMessage(
             text=ui(
-                "請選擇你要搭乘的公車站點",
+                "你想在哪一站搭校巴？",
                 "Choose the shuttle stop you are boarding from",
             ),
             quick_reply=quick_reply,
@@ -312,7 +290,7 @@ async def select_stops(event):
     ]
 
 
-@command_handler.add_command("查詢站點與方向")  # 處理使用者選擇站點後的查詢
+@command_handler.add_command("校巴到站")  # 處理使用者選擇站點後的查詢
 async def query_stop_bus(event):
     """查詢指定站點的公車到站資訊"""
     params = event.params
@@ -421,15 +399,12 @@ async def query_stop_bus(event):
     )
 
     day_name = ui(*DAY_NAMES[query_params["day"]])
-    info_message = ui(
-        f"🚌 【{stop_name}】{day_name}{direction_name}公車資訊\n"
-        f"更新時間：{now.strftime('%Y-%m-%d %H:%M:%S')}",
-        f"🚌 {short_stop(stop_name, lang)} · {day_name} · {direction_name}\n"
-        f"Updated: {now.strftime('%Y-%m-%d %H:%M:%S')} (Taiwan time)",
+    title = ui(
+        f"{stop_name} · {day_name}{direction_name}校巴",
+        f"{short_stop(stop_name, lang)} · {day_name} · {direction_name}",
     )
-
     flex_message = FlexMessage(
-        alt_text=info_message,
+        alt_text=title[:400],
         contents=FlexContainer.from_dict(container),
         quickReply=QuickReply(
             items=[
@@ -446,27 +421,32 @@ async def query_stop_bus(event):
                     ("shuttle.timetable", "班表", "Timetable", stop_params | preserved),
                     ("transport.open", "🚍 回到選單", "🚍 Main menu", {}),
                 )
+                if key != "shuttle.timetable" or transport_enabled()
             ]
         ),
     )
-    return [TextMessage(text=info_message), flex_message]
+    if container["type"] != "carousel":
+        # 無班次或無法確認時，只交代查詢條件。
+        return result_reply([flex_message], title, query_time(now))
+    return result_reply(
+        [flex_message],
+        message("result.shuttle", day=day_name, direction=direction_name),
+        query_time(now),
+    )
 
 
-@command_handler.add_command_with_menu(
-    name="最新公車資訊公告",
-    menu_key="shuttle.notices",
-    title="🚌 最新公車資訊公告",
-    description="點擊這裡查詢最新的公車資訊公告",
-    actions=[button_action("shuttle.notices", "最新公車資訊公告")],
-)
-async def bus_announce(event):  # 最新公車資訊公告
+@command_handler.add_command("校巴公告")
+async def bus_announce(event):
     # 「最新公告」是事務組的大雜燴看板，前幾筆常是垃圾清運與環境消毒；
     # 公車消息有自己的專屬看板。
     announce = await announcecrawler.get(
-        "事務組", "校園公車暨巡迴公車公告", alttext=ui("清華校園情報員", "Shuttle notices")
+        "事務組",
+        "校園公車暨巡迴公車公告",
+        alttext=ui("校巴公告", "Shuttle notices"),
+        intro=message("result.notices"),
     )
-    announce.quick_reply = shuttle_quick_reply()
-    return [announce]
+    announce[-1].quick_reply = shuttle_quick_reply()
+    return announce
 
 
 def route_images(campus: str) -> list[ImageMessage]:
@@ -478,23 +458,11 @@ def route_images(campus: str) -> list[ImageMessage]:
     return images
 
 
-@command_handler.add_command_with_menu(
-    name="校本部公車",
-    menu_key="shuttle.main_map",
-    title="🚌 校本部公車",
-    description="點擊這裡查詢校本部公車路線圖",
-    actions=[button_action("shuttle.main_map", "校本部公車")],
-)
-def main_campus_bus_img(event):  # 校本部公車
+@command_handler.add_command("校本部路線圖")
+def main_campus_bus_img(event):
     return route_images("main")
 
 
-@command_handler.add_command_with_menu(
-    name="南大專車",
-    menu_key="shuttle.nanda_map",
-    title="🚌 南大專車",
-    description="點擊這裡查詢南大專車路線圖",
-    actions=[button_action("shuttle.nanda_map", "南大專車")],
-)
-def minor_campus_bus_img(event):  # 南大專車
+@command_handler.add_command("南大專車路線圖")
+def minor_campus_bus_img(event):
     return route_images("nanda")

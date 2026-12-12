@@ -2,18 +2,6 @@
 
 MENUS = {
     "menu.jobs": ("Campus jobs", "See campus job announcements.", "View jobs"),
-    "transport.shuttle": (
-        "Shuttle arrivals",
-        "Check shuttle arrivals by stop.",
-        "Choose direction",
-    ),
-    "shuttle.notices": ("Shuttle notices", "Read the latest shuttle notices.", "Read notices"),
-    "shuttle.main_map": (
-        "Main campus routes",
-        "See the main campus shuttle route map.",
-        "View map",
-    ),
-    "shuttle.nanda_map": ("Nanda shuttle map", "See the Nanda shuttle route map.", "View map"),
     "affair.courses": ("Course search", "Look up courses offered by NTHU.", "Find courses"),
     "affair.aid": ("Student aid", "Open the NTHU student aid system.", "Open student aid"),
     "affair.clubs": ("Student clubs", "Browse the student club directory.", "Browse clubs"),

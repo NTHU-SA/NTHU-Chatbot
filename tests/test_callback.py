@@ -217,14 +217,17 @@ def test_help_command_renders_usage_bubble(post, webhook_app):
 
 
 def test_follow_sends_the_quest_welcome_and_stores_nothing(post, webhook_app):
-    """加好友送問候加一張任務卡。進度編在按鈕裡，不留個人紀錄。"""
+    """加好友送雙語問候和語言選單。進度編在按鈕裡，不留個人紀錄。"""
     assert post([event(kind="follow")]).status_code == 200
     assert counted(webhook_app) == {"follows": 1}
     assert_nothing_stored_per_user(webhook_app)
     greeting, card = replied_messages(webhook_app)
     assert greeting.type == "text" and card.type == "flex"
     assert "清華校園情報員" in greeting.text
-    assert card.contents.footer.contents[0].action.data == encode("onboarding.task", "zh", n="bus")
+    assert "NTHU Student Association" in greeting.text
+    assert [b.action.data for b in card.contents.body.contents[0].contents] == [
+        encode("onboarding.start", lang) for lang in ("zh", "en")
+    ]
 
 
 def test_welcome_greets_by_name_using_the_line_user_id(post, webhook_app):
@@ -408,14 +411,14 @@ def test_unlinked_bilingual_transport_through_signed_webhook(post, webhook_app, 
     menu = tap("v=1&a=transport.open&lang=en")
     coach = tap(menu["contents"]["body"]["contents"][2]["action"]["data"])
     # 兩個方向在同一則訊息的兩張卡上，滑動切換，不再需要「切換方向」按鈕。
-    headings = [card["body"]["contents"][0]["text"] for card in coach["contents"]["contents"]]
+    headings = [card["header"]["contents"][1]["text"] for card in coach["contents"]["contents"]]
     assert headings == ["To Taipei Bus Station", "To Hsinchu Bus Station"]
     refreshed = tap(quick(coach, 0))
     assert refreshed == coach
     assert tap(quick(refreshed, -1)) == menu
     assert tap(encode("transport.open", "zh"))["altText"] == "校園交通"
     reverse = tap(encode("transport.coach", "en", direction=0))
-    assert [card["body"]["contents"][0]["text"] for card in reverse["contents"]["contents"]] == [
+    assert [card["header"]["contents"][1]["text"] for card in reverse["contents"]["contents"]] == [
         "To Hsinchu Bus Station",
         "To Taipei Bus Station",
     ]
@@ -516,7 +519,9 @@ def test_registered_features_round_trip_with_the_real_dispatcher(
         assert webhook_app.state.messaging_api.reply_message.await_count == before + 1
         messages = replied_messages(webhook_app, -1)
         for item in response_actions([entry.to_dict() for entry in messages]):
-            assert decode(item["data"]).lang == lang
+            spec = decode(item["data"])
+            if spec.action != "onboarding.start":
+                assert spec.lang == lang
         return messages
 
     def open_feature(key, **params):
@@ -580,7 +585,8 @@ def test_registered_features_round_trip_with_the_real_dispatcher(
     follow(spaces, "library.spaces")
     follow(spaces, "library.open")
     news = follow(library, "library.news", page="1")
-    assert "原始消息" in str(news[0].to_dict())
+    assert [m.type for m in news] == ["text", "flex", "flex"]
+    assert "原始消息" in str(news[1].to_dict())
     second_page = follow(news, "library.news", page="2")
     follow(second_page, "library.news", page="1")
     follow(second_page, "library.open")
@@ -601,12 +607,24 @@ def test_registered_features_round_trip_with_the_real_dispatcher(
     help_card = open_feature("help.open")
     assert help_card[0].contents.footer.contents[0].action.uri == LIFF_BASE + f"?lang={lang}"
     follow(follow(help_card, "menu.open"), "map.open")
-    quest = follow(help_card, "onboarding.open")
+    welcome = follow(help_card, "onboarding.open")
+    choices = {
+        decode(b.action.data).lang: b.action.data
+        for b in welcome[-1].contents.body.contents[0].contents
+    }
+    assert set(choices) == {"zh", "en"}
+    quest = tap(choices[lang])
     assert ("checklist" if lang == "en" else "新手任務進度") in quest[-1].alt_text
     first = follow(quest, "onboarding.task", n="bus")
     assert first[-1].quick_reply is not None
     follow(first, "shuttle.stops", direction="down")
     second = follow(first, "onboarding.task", n="library", done="bus")
+    assert [m.type for m in second] == ["text", "flex", "flex"]
+    assert second[1].quick_reply is None
+    assert [decode(b.action.data).action for b in second[2].quick_reply.items] == [
+        "library.spaces",
+        "library.open",
+    ]
     last = follow(second, "onboarding.task", n="dining", done="bus,library")
     assert ("Campus Pro" if lang == "en" else "清華通") in last[-1].text
     webhook_app.state.module_registry = StaticModuleRegistry(disabled={"library"})
@@ -636,7 +654,8 @@ def test_linked_menu_sets_text_follow_and_switch_failure_language(post, webhook_
     assert parse_qs(urlsplit(uri).query) == {"s": ["s-id"], "q": ["Where is 清齋?"], "lang": ["en"]}
     greeting, task = replied_messages(webhook_app, 1)
     assert greeting.text.startswith("Nice to meet you, 小明!")
-    assert decode(task.contents.footer.contents[0].action.data).lang == "en"
+    assert "清華校園情報員" in greeting.text
+    assert task.alt_text == "選擇語言 · Language"
     p = postback_event("menu-more&from=en")
     p["postback"]["params"] = {"status": "RICHMENU_ALIAS_ID_NOTFOUND"}
     assert post([p]).status_code == 200
@@ -653,7 +672,7 @@ def test_linked_menu_sets_text_follow_and_switch_failure_language(post, webhook_
         ).status_code
         == 200
     )
-    assert "Getting started" in replied_messages(webhook_app, -3)[-1].alt_text
+    assert "Language" in replied_messages(webhook_app, -3)[-1].alt_text
     assert "help" in replied_messages(webhook_app, -2)[0].alt_text
     assert "使用說明" in replied_messages(webhook_app, -1)[0].alt_text
     api.get_rich_menu_id_of_user.assert_not_awaited()
@@ -706,7 +725,7 @@ async def test_concurrent_webhooks_and_events_keep_their_own_locale(webhook_app,
                 client,
                 [
                     postback_event(encode("library.spaces", "zh"), "zh"),
-                    postback_event(encode("onboarding.open", "en"), "later"),
+                    postback_event(encode("onboarding.start", "en"), "later"),
                 ],
             ),
         )

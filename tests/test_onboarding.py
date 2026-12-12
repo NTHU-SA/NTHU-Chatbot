@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 from linebot.v3.messaging import TextMessage
 
 from src.app.handlers.command_handler import command_handler
-from src.app.handlers.postbacks import encode
+from src.app.handlers.postbacks import decode, encode
 from src.modules import onboarding
 from src.modules.bus import bus
 from templates.messages import onboarding_message as quest
@@ -18,18 +18,22 @@ def pressed(data: str):
     return SimpleNamespace(user_id="user-1", params=params)
 
 
-def test_welcome_is_a_greeting_and_a_task_card_with_the_first_button():
-    """第一顆按鈕在卡上：Quick Reply 一點別的就消失，`@新手` 又不在說明裡。"""
+async def test_welcome_offers_both_languages_before_the_first_task():
     greeting, card = quest.welcome_messages("小明")
     assert greeting.text.startswith("小明，初次見面")
-    assert len(greeting.text) <= 300  # 手機第一眼要看得完，不是公告
+    assert "清華校園情報員" in greeting.text and "NTHU Student Association" in greeting.text
+    assert len(greeting.text) <= 300
     assert greeting.quick_reply is None and card.quick_reply is None
-
-    lines = [row.text for row in card.contents.body.contents]
-    assert sum(line.startswith("⬜") for line in lines) == 3
-    (button,) = card.contents.footer.contents
-    assert button.action.data == encode("onboarding.task", "zh", n="bus")
-    assert button.action.display_text == "開始任務 1"
+    choices = card.contents.body.contents[0].contents
+    assert [choice.action.label for choice in choices] == ["繁體中文", "English"]
+    for lang, choice in zip(("zh", "en"), choices, strict=True):
+        assert choice.action.data == encode("onboarding.start", lang)
+        intro, checklist = await command_handler.process_message(decode(choice.action.data), None)
+        assert ("清華通" if lang == "zh" else "NTHU Campus Pro") in intro.text
+        assert len(checklist.contents.body.contents) == 3
+        (button,) = checklist.contents.footer.contents
+        assert button.action.data == encode("onboarding.task", lang, n="bus")
+        assert button.action.display_text == ("開始任務 1" if lang == "zh" else "Start task 1")
 
 
 def test_welcome_without_a_name_still_greets():
@@ -41,8 +45,8 @@ def test_progress_is_carried_in_the_next_button_not_stored():
     card = quest.progress_card({"bus", "library"})
     lines = [row["text"] for row in card["body"]["contents"]]
     assert lines[:3] == [
-        "✅ 任務 1　查一次校車",
-        "✅ 任務 2　看圖書館剩幾個位子",
+        "✅ 任務 1　查一次校巴",
+        "✅ 任務 2　查圖書館空間",
         "⬜ 任務 3　逛一次學生餐廳",
     ]
     assert lines[3] == "最後一個了！"
@@ -73,7 +77,7 @@ async def test_task_button_runs_the_feature_then_appends_progress():
         command_handler, "process_message", new=AsyncMock(return_value=feature)
     ) as run:
         messages = await onboarding.start_task(pressed("@新手/任務 n=bus"))
-    run.assert_awaited_once_with("@公車/動態公車查詢", "user-1")
+    run.assert_awaited_once_with("@公車/校巴", "user-1")
     assert messages[0].contents == feature[0].contents
     assert messages[-1].alt_text == "新手任務進度"
     button = messages[-1].contents.footer.contents[0]
@@ -98,13 +102,13 @@ async def test_the_features_quick_reply_moves_to_the_last_message():
 
 
 def test_each_task_opens_what_its_checklist_line_promises():
-    """「看圖書館剩幾個位子」直接打開空間狀況，不是圖書館選單。"""
+    """「查圖書館空間」直接打開空間狀況，不是圖書館選單。"""
     for module, *_rest, command in quest.TASKS:
         _mod, _prefix, name, _params = command_handler.parse_command(command)
         if module == "library":
             assert name == "空間狀況"
         if module == "bus":
-            assert name == "動態公車查詢"
+            assert name == "校巴"
 
 
 async def test_the_progress_card_survives_a_long_feature_reply():
@@ -143,7 +147,7 @@ async def test_the_callers_runner_is_used_for_the_feature():
     event.run = AsyncMock(return_value=[TextMessage(text="公車")])
     with patch.object(command_handler, "process_message", new=AsyncMock()) as direct:
         await onboarding.start_task(event)
-    event.run.assert_awaited_once_with("@公車/動態公車查詢")
+    event.run.assert_awaited_once_with("@公車/校巴")
     direct.assert_not_awaited()
 
 
@@ -166,7 +170,7 @@ async def test_unknown_task_points_back_to_the_start():
 async def test_restart_command_resends_the_welcome():
     greeting, card = await command_handler.process_message("@新手", "user-1")
     assert "初次見面" in greeting.text
-    assert card.contents.footer.contents[0].action.data == encode("onboarding.task", "zh", n="bus")
+    assert card.alt_text == "選擇語言 · Language"
 
 
 def test_onboarding_is_hidden_from_help():

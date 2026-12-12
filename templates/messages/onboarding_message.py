@@ -8,12 +8,12 @@
 from linebot.v3.messaging import FlexContainer, FlexMessage, TextMessage
 
 from src.app.handlers.postbacks import action_data
-from src.core.locale import message
+from src.core.locale import current_locale, message
 
-from .flex_theme import FLEX_THEME, text
+from .flex_theme import FLEX_THEME, bubble, button, text
 
 TASKS = (
-    ("bus", 1, "🚌", "@公車/動態公車查詢"),
+    ("bus", 1, "🚌", "@公車/校巴"),
     ("library", 2, "📚", "@圖書館/空間狀況"),
     ("dining", 3, "🍜", "@學生餐廳"),
 )
@@ -61,7 +61,14 @@ def welcome_text(display_name: str | None) -> str:
         if display_name
         else message("onboarding.greeting")
     )
-    return greeting + "\n" + message("onboarding.welcome")
+    other = "zh" if current_locale.get() == "en" else "en"
+    return (
+        greeting
+        + "\n"
+        + message("onboarding.intro")
+        + "\n\n"
+        + message("onboarding.intro", lang=other)
+    )
 
 
 def progress_message(done: set[str]) -> FlexMessage:
@@ -72,12 +79,20 @@ def progress_message(done: set[str]) -> FlexMessage:
 
 
 def welcome_messages(display_name: str | None) -> list:
-    """問候加一張任務卡。
-
-    「開始任務 1」放在卡上不放 Quick Reply：Quick Reply 只要使用者先點了別的
-    （例如下方選單）就消失，而 `@新手` 不在說明裡，消失了就回不來。
-    """
-    return [TextMessage(text=welcome_text(display_name)), progress_message(set())]
+    """先用雙語自我介紹，兩個語言按鈕都留在聊天室，方便重新選擇。"""
+    title = "選擇語言 · Language"
+    choices = [
+        button(action_data("onboarding.start", label, lang=lang, display_text=label))
+        for lang, label in (("zh", "繁體中文"), ("en", "English"))
+    ]
+    card = bubble(
+        title,
+        [{"type": "box", "layout": "horizontal", "contents": choices}],
+    )
+    return [
+        TextMessage(text=welcome_text(display_name)),
+        FlexMessage(alt_text=title, contents=FlexContainer.from_dict(card)),
+    ]
 
 
 def progress_card(done: set[str]) -> dict:
@@ -97,46 +112,21 @@ def progress_card(done: set[str]) -> dict:
         for line in _checklist_lines(done)
     ]
     if cheer:
-        rows.append(text(message(cheer), size="caption", color="muted", margin="md"))
-    card = {
-        "type": "bubble",
-        "size": FLEX_THEME["components"]["notice_size"],
-        "header": {
-            "type": "box",
-            "layout": "vertical",
-            "paddingAll": FLEX_THEME["spacing"]["header"],
-            "backgroundColor": FLEX_THEME["colors"]["tint"],
-            "contents": [text(message("onboarding.title"), size="title", weight="bold")],
-        },
-        "body": {
-            "type": "box",
-            "layout": "vertical",
-            "paddingAll": FLEX_THEME["spacing"]["body"],
-            "spacing": FLEX_THEME["spacing"]["item_gap"],
-            "backgroundColor": FLEX_THEME["colors"]["surface"],
-            "contents": rows,
-        },
-        "styles": {
-            "body": {"backgroundColor": FLEX_THEME["colors"]["background"]},
-            "footer": {"backgroundColor": FLEX_THEME["colors"]["surface"]},
-        },
-    }
-    if task:
-        card["footer"] = {
-            "type": "box",
-            "layout": "vertical",
-            "paddingAll": FLEX_THEME["spacing"]["footer"],
-            "backgroundColor": FLEX_THEME["colors"]["surface"],
-            "contents": [
-                {
-                    "type": "button",
-                    "style": "primary",
-                    "color": FLEX_THEME["colors"]["brand"],
-                    "height": FLEX_THEME["components"]["button_height"],
-                    "action": task_postback(done, task),
-                }
-            ],
-        }
+        rows.append(
+            text(
+                message(cheer),
+                size="caption",
+                color="muted",
+                margin=FLEX_THEME["spacing"]["section_gap"],
+            )
+        )
+    card = bubble(
+        message("onboarding.title"),
+        rows,
+        [task_postback(done, task)] if task else [],
+        size=FLEX_THEME["components"]["notice_size"],
+    )
+    card["body"]["spacing"] = FLEX_THEME["spacing"]["item_gap"]
     return card
 
 

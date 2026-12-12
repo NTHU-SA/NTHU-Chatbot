@@ -16,6 +16,7 @@ from src.app.handlers.postbacks import button_action
 from src.core.locale import message, ui
 from src.utils import nthuapi
 from templates.messages.flex_theme import carousel_message
+from templates.messages.result_message import MAX_REPLY_MESSAGES, result_reply
 
 DINING_API_ENDPOINT = "/dining"
 
@@ -138,8 +139,8 @@ def _create_restaurant_carousel_column(
 @command_handler.add_command_with_menu(
     name="隨機餐廳",
     menu_key="dining.random",
-    title="🎲 隨機餐廳",
-    description="讓系統隨機推薦一家餐廳，解決選擇困難！",
+    title="隨機餐廳",
+    description="不知道吃什麼？讓本汪幫你挑一家！",
     actions=[button_action("dining.random", "來個隨機推薦")],
 )
 async def handle_random_restaurant(event):
@@ -172,13 +173,13 @@ async def handle_random_restaurant(event):
             ]
         ),
     )
-    return [restaurant_card]
+    return result_reply([restaurant_card], message("result.random"))
 
 
 @command_handler.add_command_with_menu(
     name="建築餐廳目錄",
     menu_key="dining.directory",
-    title="🏢 建築餐廳目錄",
+    title="依建築找餐廳",
     description="依建築物瀏覽餐廳列表。",
     actions=[button_action("dining.directory", "查看餐廳目錄")],
 )
@@ -260,13 +261,16 @@ async def building_restaurant_command(event):
         columns=columns[:10],
         quick_reply=QuickReply(items=[dining_back("dining.directory"), dining_back()]),
     )
-    return [building_restaurants_carousel]
+    building_label = ui(building_name, building_info.get("building_en") or building_name)
+    return result_reply(
+        [building_restaurants_carousel], message("result.building", building=building_label)
+    )
 
 
 @command_handler.add_command_with_menu(
     name="週末餐廳選單",
     menu_key="dining.days",
-    title="☀️ 週末營業餐廳",
+    title="週末營業餐廳",
     description="查看週末有營業的餐廳。",
     actions=[button_action("dining.days", "查看週末營業")],
 )
@@ -324,6 +328,12 @@ async def weekend_restaurants_command(event):
             columns=open_restaurants_columns[offset : offset + 10],
         )
         messages.append(carousel)
-    messages = messages[:5]
+    messages = messages[:MAX_REPLY_MESSAGES]
     messages[-1].quick_reply = QuickReply(items=[dining_back("dining.days"), dining_back()])
-    return messages
+    day = {
+        "today": ui("今天", "today"),
+        "weekday": ui("平日", "on weekdays"),
+        "saturday": ui("週六", "on Saturday"),
+        "sunday": ui("週日", "on Sunday"),
+    }[schedule]
+    return result_reply(messages, message("result.dining", day=day))

@@ -86,16 +86,20 @@ async def test_bus_arrivals_use_detailed_schedules_and_escape_json():
     assert len(bubbles) == 1
     rows = [item.text for item in bubbles[0].body.contents if item.type == "text"]
     assert rows[0] == "預計 12:05 到站"
-    assert 'North "Gate" 12:00 發車' in rows
+    table = next(item for item in bubbles[0].body.contents if item.type == "box")
+    assert [cell.text for cell in table.contents[1].contents] == ['North "Gate"發車', "12:00"]
     assert "First line\nSecond line" in rows
 
 
-async def test_bus_empty_schedules_explain_why_there_is_nothing_to_show():
+async def test_bus_empty_schedules_explain_why_there_is_nothing_to_show(monkeypatch):
+    monkeypatch.setenv("TRANSPORT_ENABLED", "false")
     """空班表不再只回一句抱歉，而是說明是尚未發車還是末班已過。"""
     with fake_api(bus, []):
         messages = await bus.query_stop_bus(command(stop_name="North Gate"))
     assert len(messages) == 2
     assert messages[0].type == "text"
+    actions = [decode(item.action.data).action for item in messages[1].quick_reply.items]
+    assert "shuttle.timetable" not in actions and "shuttle.arrivals" in actions
     bubble = messages[1].contents
     assert bubble.type == "bubble"
     # 班表整個拿不到時首末班為 None，必定是「今日無班次」，與時鐘無關
@@ -110,7 +114,12 @@ async def test_library_space_preserves_zero_and_escapes_zone_names():
     with fake_api(library, spaces) as get:
         messages = await library.lib_space_flex_message(command())
     get.assert_awaited_once_with("/libraries/spaces", cache=False)
-    row = messages[0].contents.body.contents[1]
+    assert "查詢時間：" in messages[0].text
+    assert [decode(item.action.data).action for item in messages[1].quick_reply.items] == [
+        "library.spaces",
+        "library.open",
+    ]
+    row = messages[1].contents.body.contents[2]
     assert row.contents[0].text == 'Room "A"'
     assert row.contents[1].text == "0"
 
@@ -131,10 +140,11 @@ async def test_library_rss_accepts_command_event_and_does_not_mutate_cache():
     assert get.await_count == 2
     get.assert_awaited_with("/libraries/rss/branches")
     assert entries == original
-    assert first[0].to_dict() == second[0].to_dict()
-    assert "type=branches" in first[1].contents.footer.contents[0].action.data
+    assert [m.to_dict() for m in first] == [m.to_dict() for m in second]
+    assert [m.type for m in first] == ["text", "flex", "flex"]
+    assert "type=branches" in first[2].contents.footer.contents[0].action.data
     assert (
-        first[0].contents.contents[0].footer.contents[0].action.uri
+        first[1].contents.contents[0].footer.contents[0].action.uri
         == "https://www.lib.nthu.edu.tw/"
     )
 
@@ -167,7 +177,8 @@ async def test_dining_weekend_filters_by_schedule_and_flattens_buildings():
     with fake_api(dining, buildings) as get:
         messages = await dining.weekend_restaurants_command(command(schedule="saturday"))
     get.assert_awaited_once_with("/dining", params={"schedule": "saturday"}, cache=True)
-    card = messages[0].contents.contents[0]
+    assert "週六" in messages[0].text
+    card = messages[1].contents.contents[0]
     assert "10:00-14:00" in card.body.contents[0].text
     assert "09:00-17:00" not in card.body.contents[0].text
     assert len(card.footer.contents) == 2
@@ -206,7 +217,8 @@ async def test_dining_directory_and_building_lookup_use_canonical_endpoint():
     assert decode(directory[0].quick_reply.items[0].action.data).params == {
         "building_name": "Food Court"
     }
-    assert restaurants[0].type == "flex"
+    assert "Food Court" in restaurants[0].text
+    assert restaurants[1].type == "flex"
     assert buildings == original
 
 
@@ -232,7 +244,10 @@ async def test_announcement_board_title_matching_ignores_extra_whitespace():
         }
     ]
     with fake_api(announcecrawler, boards):
-        message = await announcecrawler.get("清華學院住宿書院", "最新公告 - 清華書院")
+        intro, message = await announcecrawler.get(
+            "清華學院住宿書院", "最新公告 - 清華書院", intro="公告"
+        )
+    assert intro.text == "公告\n最新公告日期：2026-09-18"
     assert message.contents.contents[0].header.contents[0].text == "公告一"
 
 
@@ -247,17 +262,18 @@ async def test_announcement_repeated_calls_handle_nullable_articles_without_muta
     ]
     original = copy.deepcopy(boards)
     with fake_api(announcecrawler, boards) as get:
-        first = await announcecrawler.get("Office", "News")
-        second = await announcecrawler.get("Office", "News")
+        first = await announcecrawler.get("Office", "News", intro="News")
+        second = await announcecrawler.get("Office", "News", intro="News")
     assert get.await_count == 2
     get.assert_awaited_with("/announcements", params=ANNOUNCEMENT_PARAMS)
-    assert first.to_dict() == second.to_dict()
+    assert [m.to_dict() for m in first] == [m.to_dict() for m in second]
+    assert first[0].text == "News"
     assert boards == original
 
 
 async def test_announcement_empty_returns_text():
     with fake_api(announcecrawler, []):
-        message = await announcecrawler.get("Office", "News")
+        (message,) = await announcecrawler.get("Office", "News", intro="News")
     assert message.type == "text"
 
 
@@ -277,7 +293,7 @@ async def test_announcement_board_name_is_filtered_locally_not_as_article_title(
         },
     ]
     with fake_api(announcecrawler, boards) as get:
-        message = await announcecrawler.get("Office", "News")
+        _, message = await announcecrawler.get("Office", "News", intro="News")
     get.assert_awaited_once_with("/announcements", params=ANNOUNCEMENT_PARAMS)
     assert len(message.contents.contents) == 1
     assert message.contents.contents[0].header.contents[0].text == "Bus schedule"
@@ -366,14 +382,11 @@ async def test_department_directory_fetches_canonical_directory():
 
 
 # -- registration --
-async def test_legacy_magic_share_command_uses_new_branding_without_duplicate_menu_entry():
+async def test_magic_share_command_uses_current_branding_without_duplicate_menu_entry():
     from src.app.handlers.command_handler import command_handler
 
-    old = await command_handler.process_message("@神奇海螺/分享狗狗情報員", "user")
-    new = await command_handler.process_message("@神奇海螺/分享清華校園情報員", "user")
-
-    assert [message.to_dict() for message in old] == [message.to_dict() for message in new]
-    assert old[0].text == "汪！歡迎分享給更多朋友認識我！"
+    messages = await command_handler.process_message("@神奇海螺/分享清華校園情報員", "user")
+    assert messages[0].text == "汪！歡迎分享給更多朋友認識我！"
 
     menu = await command_handler.process_message("@神奇海螺", "user")
     titles = [
@@ -425,3 +438,36 @@ async def test_commands_are_logged_without_user_text():
     logged = "".join(lines)
     for secret in ("秘密", "宿舍", "孤兒參數"):
         assert secret not in logged
+
+
+async def test_job_intro_uses_only_dates_visible_in_the_carousel():
+    from src.app.handlers.command_handler import command_handler
+
+    articles = [
+        {"title": str(index), "date": stamp, "link": "https://www.nthu.edu.tw/"}
+        for index, stamp in enumerate(
+            [None, "bad date", "2026-10-05", "2026-10-06", *["2026-10-04"] * 6, "2026-11-01"]
+        )
+    ]
+    boards = [{"title": "校內徵才", "language": "zh-tw", "articles": articles}]
+    with fake_api(announcecrawler, boards):
+        intro, card = await command_handler.process_message("@公佈欄/清華校內工讀", None)
+    assert intro.text == "本汪幫你找到了以下校內工讀資訊！\n最新公告日期：2026-10-06"
+    assert len(card.contents.contents) == 10
+    assert intro.quick_reply is None
+    assert decode(card.quick_reply.items[0].action.data).action == "info.open"
+
+
+async def test_full_restaurant_reply_keeps_every_carousel_and_navigation():
+    restaurant = {
+        "area": "A",
+        "name": "Cafe",
+        "image": None,
+        "note": "",
+        "schedule": {"sunday": "11:00"},
+    }
+    with fake_api(dining, [{"restaurants": [restaurant] * 50}]):
+        messages = await dining.weekend_restaurants_command(command(schedule="sunday"))
+    assert [len(m.contents.contents) for m in messages] == [10] * 5
+    assert messages[-1].quick_reply
+    assert all(m.quick_reply is None for m in messages[:-1])

@@ -148,12 +148,14 @@ async def test_shared_rows_are_localized_and_aged_for_each_reply(clock, monkeypa
     now = Mock()
     monkeypatch.setattr(transport, "datetime", now)
     now.now.return_value = start
-    (zh,) = await command_handler.process_message("@公車/交通市公車 stop=north", None)
+    zh_intro, zh = await command_handler.process_message("@公車/交通市公車 stop=north", None)
     assert "約 3 分" in str(zh.to_dict()) and "往南大校區" in str(zh.to_dict())
     clock.return_value = 30
     now.now.return_value = start + timedelta(seconds=30)
     en = decode(encode("transport.city", "en", stop="north"))
-    (card,) = await command_handler.process_message(en, None)
+    en_intro, card = await command_handler.process_message(en, None)
+    assert "最後更新時間：2026-12-10 08:00" in zh_intro.text
+    assert "Last updated 2026-12-10 08:00" in en_intro.text
     assert "2 min" in str(card.to_dict()) and "To Nanda" in str(card.to_dict())
     assert len(requests) == 2
 

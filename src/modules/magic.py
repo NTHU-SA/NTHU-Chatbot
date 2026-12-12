@@ -23,12 +23,11 @@ def back_to_magic():
     name="分享清華校園情報員",
     menu_key="magic.share",
     title="分享清華校園情報員",
-    description="快讓更多朋友認識情報員吧！\n我會很開心哦！",
+    description="邀請朋友一起用本汪查校園資訊。",
     actions=[
         button_action("magic.share", "分享給好友"),
     ],
 )
-@command_handler.add_command("分享狗狗情報員|分享給好友|新增情報員好友")
 def share_template(event):
     card = friend_message()
     card.quick_reply = back_to_magic()
@@ -44,7 +43,7 @@ def share_template(event):
     name="笑一下",
     menu_key="magic.story",
     title="笑話",
-    description="聽聽四散在校園的奇聞軼事吧！讓自己輕鬆一下！",
+    description="聽個校園笑話，放鬆一下。",
     actions=[
         button_action("magic.story", "笑一下"),
     ],
@@ -75,7 +74,7 @@ def joke_response(event):
     name="今日運勢",
     menu_key="magic.fortune",
     title="今日運勢",
-    description="狗狗結合最新的人工智慧\n告訴你今天要做什麼！（僅供娛樂）",
+    description="讓本汪幫你抽個籤，僅供娛樂。",
     actions=[
         button_action("magic.fortune", "今日運勢"),
     ],
