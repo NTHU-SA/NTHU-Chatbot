@@ -563,6 +563,16 @@ async def test_the_official_site_is_not_the_main_action():
     assert all(style == "link" for style in _footer_styles(stops))
 
 
+async def test_table_rows_have_room_above_and_below(monkeypatch):
+    """同一號公車的兩個方向會連著出現，沒有留白時兩列會黏在分隔線上。"""
+    monkeypatch.setattr(transport.tdx, "bikes", AsyncMock(return_value=([], [])))
+    card, _ = await command("@公車/交通YouBike")
+    rows = [row for row in card["contents"]["body"]["contents"] if row["type"] == "box"]
+    assert rows, "表格至少要有標頭那一列"
+    for row in rows:
+        assert row["paddingTop"] == row["paddingBottom"] == FLEX_THEME["spacing"]["table_row"]
+
+
 async def test_a_bus_that_has_not_left_says_when_it_will(monkeypatch):
     """「尚未發車」只說了現在沒車，沒說要等多久 —— TDX 在這個狀態會附發車時間。"""
     now = datetime.now(UTC)

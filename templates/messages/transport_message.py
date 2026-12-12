@@ -65,6 +65,9 @@ def _table_card(title, rows, *, note="", heading="", columns=(), widths=(3, 2)) 
                 "type": "box",
                 "layout": "horizontal",
                 "spacing": "sm",
+                # 同一號公車的兩個方向會連著出現，沒有上下留白時兩列會黏在一起。
+                "paddingTop": FLEX_THEME["spacing"]["table_row"],
+                "paddingBottom": FLEX_THEME["spacing"]["table_row"],
                 "contents": [
                     text(
                         str(cell),
