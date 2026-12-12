@@ -53,6 +53,12 @@ TDX 同時提供三類資料及 OAuth client credentials，作為唯一的即時
 市府、豪泰與 YouBike 官方頁面提供使用者可直接開啟的備援。
 本版延後定位查詢及其他客運路線，oloo 未納入本次涵蓋的公共運具。
 
+### NTHU Mods 校園設施深層連結
+
+`@洗衣機` 與 `@體育場館` 是獨立的 LINE 入口。洗衣機會依宿舍附上 `dorm` 深層連結，
+體育場館則依場地附上 `facility` 深層連結；資料、即時狀態與詳細操作都留在 NTHU Mods，
+Chatbot 不擷取或快取這兩項資料。圖書館與 YouBike 維持各自既有流程。
+
 校巴營運日、首末班、停駛、每條線截斷與沒有車狀態只由 `bus.py` /
 `bus_message.py` 計算及呈現。`transport.py` 處理校外交通操作，`arrivals.py`
 依 TDX 資料計算到站時間與排序。兩者共用的站點代碼、顯示名及時區見

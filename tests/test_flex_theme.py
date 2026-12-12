@@ -209,6 +209,8 @@ async def test_global_theme_changes_reach_all_builders_templates_and_cached_menu
                     "city-routes",
                     "timetable",
                     "quest-dining",
+                    "laundry",
+                    "sports",
                 }
                 if key in tables and not progress:
                     expected = FLEX_THEME["colors"]["surface"]
