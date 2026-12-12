@@ -71,7 +71,7 @@ staging / prod 各自注入 LIFF ID 與金鑰，不寫進 repo；更換 LIFF app
 
 ## Rich Menu
 
-在 repo 根目錄執行本機計畫，檢查四張 PNG（2500 × 1000）、熱區、功能 payload 與原生切換 alias。新版更多頁的「開發中」區塊沒有互動熱區；Rich Menu dry run 不需要 `LIFF_ID`。
+在 repo 根目錄執行本機計畫，檢查四張 PNG（2500 × 1000）、熱區、功能 payload 與原生切換 alias。更多頁提供圖書館、學生餐廳、體育場館與宿舍洗衣機；「開發中」區塊沒有互動熱區。Rich Menu dry run 不需要 `LIFF_ID`。
 
 ```sh
 uv run python -m scripts.rich_menu

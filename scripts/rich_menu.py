@@ -39,8 +39,10 @@ PAGES = {
         ("神奇海螺", "Magic Conch", "magic.open", (1650, 600, 850, 400)),
     ],
     "more": [
-        ("圖書館", "Library", "library.open", (0, 200, 900, 400)),
-        ("學生餐廳", "Dining", "dining.open", (0, 600, 900, 400)),
+        ("圖書館", "Library", "library.open", (0, 200, 800, 400)),
+        ("學生餐廳", "Dining", "dining.open", (800, 200, 800, 400)),
+        ("體育場館", "Sports Facilities", "sports.open", (1600, 200, 900, 400)),
+        ("宿舍洗衣機", "Dorm Laundry", "laundry.open", (0, 600, 800, 400)),
     ],
 }
 
