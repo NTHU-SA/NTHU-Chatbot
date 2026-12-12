@@ -563,6 +563,73 @@ async def test_the_official_site_is_not_the_main_action():
     assert all(style == "link" for style in _footer_styles(stops))
 
 
+async def test_a_bus_that_has_not_left_says_when_it_will(monkeypatch):
+    """「尚未發車」只說了現在沒車，沒說要等多久 —— TDX 在這個狀態會附發車時間。"""
+    now = datetime.now(UTC)
+    monkeypatch.setattr(
+        transport.tdx,
+        "bus_arrivals",
+        AsyncMock(
+            return_value=[
+                {
+                    "RouteName": {"Zh_tw": "182"},
+                    "SubRouteUID": "182-0",
+                    "Direction": 0,
+                    "DestinationStopName": {"Zh_tw": "北大橋"},
+                    "StopStatus": 1,
+                    "NextBusTime": (now + timedelta(minutes=25)).isoformat(),
+                    "SrcUpdateTime": now.isoformat(),
+                    "UpdateTime": now.isoformat(),
+                }
+            ]
+        ),
+    )
+    card, content = await command("@公車/交通市公車 stop=nthu")
+    expected = (now + timedelta(minutes=25)).astimezone(transport.TZ).strftime("%H:%M")
+    assert f"{expected} 發車" in content
+    assert "尚未發車" not in content
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, "not a time", "2026-12-10T08:00:00", (datetime.now(UTC) - timedelta(minutes=5))],
+)
+def test_an_unusable_departure_time_falls_back_to_the_status(value):
+    """沒有時區、已經過去、或根本不是時間 —— 寧可說「尚未發車」也不要寫錯的時間。"""
+    raw = value.isoformat() if isinstance(value, datetime) else value
+    row = {"NextBusTime": raw} if raw is not None else {}
+    assert transport.next_bus_time(row, datetime.now(UTC)) is None
+
+
+def test_departures_sort_after_live_estimates_but_keep_their_own_order():
+    """發車時間是離開起點的時刻，不是到這一站的時刻，不能和即時估計直接比。"""
+    now = datetime.now(UTC)
+
+    def view(minutes):
+        row = {
+            "RouteName": {"Zh_tw": "1"},
+            "Direction": 0,
+            "StopStatus": 1,
+            "NextBusTime": (now + timedelta(minutes=minutes)).isoformat(),
+            "SrcUpdateTime": now.isoformat(),
+        }
+        return transport.bus_view(row, "zh", "city", now)["sort_key"]
+
+    live = transport.bus_view(
+        {
+            "RouteName": {"Zh_tw": "1"},
+            "Direction": 0,
+            "StopStatus": 0,
+            "EstimateTime": 3000,
+            "SrcUpdateTime": now.isoformat(),
+        },
+        "zh",
+        "city",
+        now,
+    )["sort_key"]
+    assert live < view(10) < view(40) < float("inf")
+
+
 async def test_both_directions_of_a_route_sit_together(monkeypatch):
     """依時間排時，182 的兩個方向會被別的路線隔開，得在整張表裡找同一個號碼。"""
     now = datetime.now(UTC).isoformat()
