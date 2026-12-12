@@ -1074,7 +1074,7 @@ wheels = [
 
 [[package]]
 name = "nthu-chatbot"
-version = "0.3.0"
+version = "1.0.0"
 source = { virtual = "." }
 default-groups = ["dev", "test"]
 dependencies = [
