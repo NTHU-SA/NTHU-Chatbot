@@ -84,11 +84,4 @@ uv run python -m scripts.rich_menu --rollback staging-menu.json
 Cloud Build 只更新映像，兩個服務的環境設定各自維護。
 
 TDX 請求逾時上限為 5 秒（含取 token，各 HTTP 階段上限 3 秒）。
-後端在記憶體保存有效的 token 及一小時的靜態路線及 YouBike 站位資料。
-每次查詢都重新取到站及車位，來源時間超過五分鐘或缺漏時顯示無即時資料。
-`@公車`、`@公車/交通`、`@公車/transport` 共用同一套雙語選單。
-YouBike 三站共用一張可借／可還表格，舊單站入口保留。
 若 TDX 未設定、暫時無法連線或已達額度，LINE 卡片仍提供官方連結。
-發布前逐項確認[交通資訊發布檢查](campus-api.md#發布檢查)。
-
-逐功能 payload、手機驗收、半途失敗重試與回滾方式見[雙語驗收](bilingual-acceptance.md)。
