@@ -10,7 +10,7 @@ CHUMEI_EVENTS_URL = "https://chumei.observe.tw/"
 
 def chumei_events_action():
     return URIAction(
-        label=ui("查看活動", "View events"),
+        label=ui("竹梅活動觀測站", "View events"),
         uri=CHUMEI_EVENTS_URL,
         altUri=None,
     )

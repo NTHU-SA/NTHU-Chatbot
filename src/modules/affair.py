@@ -7,7 +7,7 @@ from templates.messages.nthumods_message import nthumods_url
 
 def directory_action():
     return URIAction(
-        label=ui("校務目錄", "Service directory"),
+        label=ui("校園通訊錄", "Service directory"),
         uri=nthumods_url("directory", current_locale.get()),
         altUri=None,
     )

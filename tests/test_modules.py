@@ -111,6 +111,17 @@ async def test_campus_menus_link_to_localized_external_services():
             getattr(action, "uri", None) == "https://chumei.observe.tw/" for action in info_actions
         )
         assert any(getattr(action, "uri", None) == directory_url for action in affair_actions)
+        if lang == "zh":
+            event_action = next(
+                action
+                for action in info_actions
+                if getattr(action, "uri", None) == "https://chumei.observe.tw/"
+            )
+            directory_action = next(
+                action for action in affair_actions if getattr(action, "uri", None) == directory_url
+            )
+            assert event_action.label == "竹梅活動觀測站"
+            assert directory_action.label == "校園通訊錄"
 
 
 # -- bus --
