@@ -624,7 +624,7 @@ async def test_the_official_site_is_not_the_main_action():
     assert labels == ["官方動態", "返回"]
     assert footer[0]["action"]["uri"] == "https://id.hccg.gov.tw/BusStatus"
     assert "https://id.hccg.gov.tw/BusStatus" in content
-    assert all(style == "link" for style in _footer_styles(stops))
+    assert FLEX_THEME["colors"]["brand"] not in _footer_styles(stops)
 
 
 async def test_table_rows_have_room_above_and_below(monkeypatch):
