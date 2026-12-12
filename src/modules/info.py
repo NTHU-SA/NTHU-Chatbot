@@ -1,9 +1,19 @@
-from linebot.v3.messaging import QuickReply, QuickReplyItem
+from linebot.v3.messaging import QuickReply, QuickReplyItem, URIAction
 
 from src.app.handlers.command_handler import command_handler
 from src.app.handlers.postbacks import button_action
 from src.core.locale import message, ui
 from src.utils import announcecrawler
+
+CHUMEI_EVENTS_URL = "https://chumei.observe.tw/"
+
+
+def chumei_events_action():
+    return URIAction(
+        label=ui("查看活動", "View events"),
+        uri=CHUMEI_EVENTS_URL,
+        altUri=None,
+    )
 
 
 @command_handler.add_command_with_menu(
@@ -44,3 +54,14 @@ async def art_event(event):
         ]
     )
     return announce
+
+
+@command_handler.add_command_with_menu(
+    name="竹梅活動觀測站",
+    menu_key="info.events",
+    title="竹梅活動觀測站",
+    description="看看清大與交大有哪些校園活動。",
+    actions=[chumei_events_action],
+)
+def chumei_events_menu(event):
+    return None

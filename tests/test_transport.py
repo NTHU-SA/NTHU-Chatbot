@@ -215,6 +215,20 @@ async def test_bike_station_join_zero_counts_and_missing_data(monkeypatch):
     assert "NTHU stations" in result  # 校名在標題，不在每一列
 
 
+@pytest.mark.parametrize(
+    ("query", "url"),
+    (
+        ("@公車/交通YouBike", "https://nthumods.com/zh/youbike"),
+        ("@公車/交通YouBike lang=en", "https://nthumods.com/en/youbike"),
+    ),
+)
+async def test_bike_menu_links_to_localized_nthumods_page(monkeypatch, query, url):
+    monkeypatch.setattr(transport.tdx, "bikes", AsyncMock(return_value=([], [])))
+    message, _ = await command(query)
+    actions = {item["action"]["label"]: item["action"] for item in message["quickReply"]["items"]}
+    assert actions["NTHUMods YouBike"]["uri"] == url
+
+
 async def test_campus_timetable_uses_nthu_api_and_translates_line(monkeypatch):
     fetch = AsyncMock(
         return_value=[

@@ -581,7 +581,7 @@ def test_registered_features_round_trip_with_the_real_dispatcher(
     )
     for key in ("info.jobs", "info.arts"):
         follow(follow(campus_notices, key), "info.open")
-    assert len(open_feature("affair.open")[-1].contents.body.contents) == 4
+    assert len(open_feature("affair.open")[-1].contents.body.contents) == 5
 
     map_menu = open_feature("map.open")
     map_place = place if lang == "zh" else "Student Club Room"

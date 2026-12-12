@@ -1,6 +1,16 @@
 from linebot.v3.messaging import URIAction
 
 from src.app.handlers.command_handler import command_handler
+from src.core.locale import current_locale, ui
+from templates.messages.nthumods_message import nthumods_url
+
+
+def directory_action():
+    return URIAction(
+        label=ui("校務目錄", "Service directory"),
+        uri=nthumods_url("directory", current_locale.get()),
+        altUri=None,
+    )
 
 
 @command_handler.add_command_with_menu(
@@ -68,4 +78,15 @@ def cluds_service_menu(event):
     ],
 )
 def nanda_service_menu(event):
+    return None
+
+
+@command_handler.add_command_with_menu(
+    name="NTHU Mods 校務目錄",
+    menu_key="affair.directory",
+    title="NTHU Mods 校務目錄",
+    description="瀏覽校務單位的服務與聯絡資訊。",
+    actions=[directory_action],
+)
+def directory_service_menu(event):
     return None

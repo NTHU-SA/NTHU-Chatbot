@@ -5,6 +5,11 @@ MENUS = {
     "affair.courses": ("Course search", "Look up courses offered by NTHU.", "Find courses"),
     "affair.aid": ("Student aid", "Open the NTHU student aid system.", "Open student aid"),
     "affair.clubs": ("Student clubs", "Browse the student club directory.", "Browse clubs"),
+    "affair.directory": (
+        "NTHU Mods service directory",
+        "Browse campus service and contact information.",
+        "Service directory",
+    ),
     "affair.nanda": (
         "Nanda Campus services",
         "Find classroom information for Nanda Campus.",
@@ -12,6 +17,11 @@ MENUS = {
     ),
     "info.jobs": ("Campus jobs", "See campus job announcements.", "View jobs"),
     "info.arts": ("Arts and culture", "See upcoming arts and cultural events.", "View events"),
+    "info.events": (
+        "Chumei event board",
+        "Browse events at NTHU and NYCU.",
+        "View events",
+    ),
     "magic.share": (
         "Share the campus assistant",
         "Invite a friend to use the campus assistant.",
