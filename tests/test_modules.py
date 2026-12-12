@@ -220,6 +220,35 @@ async def test_library_space_preserves_zero_and_escapes_zone_names():
     row = messages[1].contents.body.contents[2]
     assert row.contents[0].text == 'Room "A"'
     assert row.contents[1].text == "0"
+    assert [button.action.uri for button in messages[1].contents.footer.contents] == [
+        "https://libsms.lib.nthu.edu.tw/build/",
+        "https://nthumods.com/zh/library",
+    ]
+
+
+async def test_library_menu_links_to_external_library_services():
+    for lang, nthumods_url in (
+        ("zh", "https://nthumods.com/zh/library"),
+        ("en", "https://nthumods.com/en/library"),
+    ):
+        token = current_locale.set(lang)
+        try:
+            menu = await command_handler.process_message(
+                decode(f"v=1&a=library.open&lang={lang}"), None
+            )
+            with fake_api(library, [{"zonename": "總館", "count": 1}]):
+                spaces = await library.lib_space_flex_message(command())
+        finally:
+            current_locale.reset(token)
+
+        actions = {item.action.label: item.action for item in menu[-1].contents.body.contents}
+        assert actions["圖書館官網" if lang == "zh" else "Library website"].uri == (
+            "https://www.lib.nthu.edu.tw/"
+        )
+        assert actions["數位圖書館" if lang == "zh" else "Digital library"].uri == (
+            "https://elib.lib.nthu.edu.tw/"
+        )
+        assert spaces[1].contents.footer.contents[1].action.uri == nthumods_url
 
 
 async def test_library_rss_accepts_command_event_and_does_not_mutate_cache():
