@@ -29,6 +29,11 @@ FLEX_THEME: FlexTheme = {
         "warning": "#A35600",
         "warning_tint": "#FDF0E2",
     },
+    # 七個語意名稱、五個尺寸：有兩對刻意同值，不是漏改。
+    # body 與 caption 都是 sm —— 附註靠顏色（muted）和位置分層，不靠字級。
+    #   聊天泡泡裡再小一級就是 13px，對整句話來說太小。
+    # section 與 value 都是 md —— 一個是小標、一個是數字，大小相同但角色不同，
+    #   分開命名是為了日後能各自調整。
     "typography": {
         "body": "sm",
         "caption": "sm",
@@ -44,6 +49,8 @@ FLEX_THEME: FlexTheme = {
         "footer": "16px",
         "inset": "16px",
         "row": "12px",
+        # 表格列的上下留白。沒有它，文字會直接貼著分隔線。
+        "table_row": "10px",
         "badge_y": "4px",
         "badge_x": "8px",
         "section_gap": "lg",
@@ -55,7 +62,8 @@ FLEX_THEME: FlexTheme = {
         "bubble_size": "mega",
         "notice_size": "kilo",
         "border_width": "1px",
-        "button_height": "sm",
+        # LINE 的 sm 是 40px，低於 iOS 的 44pt 與 Android 的 48dp 觸控下限；md 是 52px。
+        "button_height": "md",
         "primary_button_style": "primary",
         "secondary_button_style": "link",
         "hero_aspect_ratio": "20:13",

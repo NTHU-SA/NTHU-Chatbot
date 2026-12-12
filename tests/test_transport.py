@@ -1,5 +1,5 @@
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from urllib.parse import parse_qs
 
 import httpx
@@ -392,10 +392,33 @@ async def test_stale_bike_history_reports_stale_data(monkeypatch):
             )
         ),
     )
-    _, content = await command("@公車/交通YouBike lang=en")
+    _, content = await command("@公車/交通YouBike stop=delta lang=en")
     assert "Stale data" in content
     assert "North Gate" in content
     assert "Snack Bar" in content
+
+
+async def test_coach_metadata_only_feed_is_logged_empty(monkeypatch):
+    monkeypatch.setattr(
+        transport.tdx,
+        "bus_arrivals",
+        AsyncMock(
+            return_value=[
+                {
+                    "Direction": 1,
+                    "StopUID": "stop-1",
+                    "StopSequence": 1,
+                    "StopName": {"Zh_tw": "清華大學"},
+                }
+            ]
+        ),
+    )
+    info = Mock()
+    monkeypatch.setattr(transport.logger, "info", info)
+
+    await command("@公車/交通客運")
+
+    info.assert_any_call("Transport query=coach outcome={}", "empty")
 
 
 async def test_city_compares_next_arrivals_and_links_to_remaining_routes(monkeypatch):
@@ -608,6 +631,16 @@ async def test_the_official_site_is_not_the_main_action():
     assert labels == ["官方動態", "返回"]
     assert "hccg.gov.tw" in content
     assert all(style == "link" for style in _footer_styles(stops))
+
+
+async def test_table_rows_have_room_above_and_below(monkeypatch):
+    """同一號公車的兩個方向會連著出現，沒有留白時兩列會黏在分隔線上。"""
+    monkeypatch.setattr(transport.tdx, "bikes", AsyncMock(return_value=([], [])))
+    card, _ = await command("@公車/交通YouBike")
+    rows = [row for row in card["contents"]["body"]["contents"] if row["type"] == "box"]
+    assert rows, "表格至少要有標頭那一列"
+    for row in rows:
+        assert row["paddingTop"] == row["paddingBottom"] == FLEX_THEME["spacing"]["table_row"]
 
 
 async def test_a_bus_that_has_not_left_says_when_it_will(monkeypatch):

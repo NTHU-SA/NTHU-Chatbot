@@ -8,7 +8,7 @@ from linebot.v3.messaging import CarouselColumn, FlexContainer, PostbackAction, 
 from src.app.handlers.command_handler import CommandHandler
 from src.modules.library.library import env
 from templates.messages import help_message, open_web_chat, system_message
-from templates.messages.flex_theme import FLEX_THEME, carousel_message
+from templates.messages.flex_theme import FLEX_THEME, bubble, button, carousel_message
 from templates.messages.friend_message import ADD_FRIEND_URL, SHARE_TEXT, SHARE_URL, friend_message
 
 COLORS = FLEX_THEME["colors"]
@@ -213,3 +213,11 @@ async def test_global_theme_changes_reach_all_builders_templates_and_cached_menu
                         }
                         assert component["height"] == "md"
     assert await command_handler.auto_generate_default_menu("bus") is not previous
+
+
+def test_buttons_are_tall_enough_to_tap():
+    """LINE 的 sm 是 40px，低於 iOS 的 44pt 與 Android 的 48dp；md 是 52px。"""
+    assert FLEX_THEME["components"]["button_height"] == "md"
+    action = {"type": "postback", "label": "測試", "data": "@說明"}
+    assert button(action)["height"] == "md"
+    assert bubble("標題", [], [action])["footer"]["contents"][0]["height"] == "md"

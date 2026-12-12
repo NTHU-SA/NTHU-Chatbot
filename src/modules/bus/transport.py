@@ -476,7 +476,7 @@ async def coach_view(event):
     live = False
     for direction in order:
         stops = coach_stop_rows(arrivals, int(direction), lang, now)
-        live = live or any(view for _, view in stops)
+        live = live or any(view and view["stamp"] for _, view in stops)
         blank = tr(lang, "無即時資訊", "No live estimate")
         sections.append(
             {
