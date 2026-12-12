@@ -90,7 +90,12 @@ def test_rich_menu_layout_matches_updated_assets(page, lang, menu_config):
             (800, 600, 850, 400),
             (1650, 600, 850, 400),
         ],
-        "more": [(0, 200, 900, 400), (0, 600, 900, 400)],
+        "more": [
+            (0, 200, 800, 400),
+            (800, 200, 800, 400),
+            (1600, 200, 900, 400),
+            (0, 600, 800, 400),
+        ],
     }
     assert [(a.bounds.x, a.bounds.width) for a in areas[:3]] == [
         (0, 1250),
@@ -102,8 +107,14 @@ def test_rich_menu_layout_matches_updated_assets(page, lang, menu_config):
         (a.bounds.x, a.bounds.y, a.bounds.width, a.bounds.height) for a in areas[3:]
     ] == content_bounds[page]
     if page == "more":
-        assert len(areas) == 5
-        assert not any(a.bounds.x >= 900 for a in areas[3:])
+        assert len(areas) == 7
+        assert [(area.action.label, decode(area.action.data).action) for area in areas[3:]] == [
+            ({"zh": "圖書館", "en": "Library"}[lang], "library.open"),
+            ({"zh": "學生餐廳", "en": "Dining"}[lang], "dining.open"),
+            ({"zh": "體育場館", "en": "Sports Facilities"}[lang], "sports.open"),
+            ({"zh": "宿舍洗衣機", "en": "Dorm Laundry"}[lang], "laundry.open"),
+        ]
+        assert not any(a.bounds.x >= 800 and a.bounds.y >= 600 for a in areas[3:])
 
 
 def test_migration_uploads_before_alias_cutover_and_can_restore(tmp_path, menu_config):
