@@ -71,7 +71,7 @@ Rich Menu 功能格、選單和查詢用的 Quick Reply 透過 postback 的 `dis
 | 功能選單、餐廳、公告、圖書館消息 | 六項以內、無圖且每項只有一個動作的功能選單合併為直排卡。多筆結果保留輪播、原動作與圖片 |
 | 系統通知 | 同色票的小型 `kilo` 卡片，清楚說明問題 |
 
-`library_info.json.jinja` 的既有開館資訊模板也同步更新，
+`templates/messages/library_message.py` 的既有開館資訊 builder 也同步更新，
 但目前沒有對應的上線指令；預覽展示不代表新增可查開館時間的功能。
 Rich Menu 的常用與更多各有 zh、en 兩張圖片。上方第三格切換對應頁的語言，功能格以 postback 指定本次流程的 locale。
 

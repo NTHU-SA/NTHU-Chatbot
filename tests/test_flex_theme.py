@@ -1,5 +1,4 @@
 import copy
-import json
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -7,7 +6,6 @@ from linebot.v3.messaging import CarouselColumn, FlexContainer, PostbackAction, 
 
 from src.app.handlers.command_handler import CommandHandler
 from src.app.handlers.postbacks import button_action
-from src.modules.library.library import env
 from templates.messages import help_message, open_web_chat, system_message
 from templates.messages.flex_theme import FLEX_THEME, bubble, button, carousel_message
 from templates.messages.friend_message import (
@@ -17,6 +15,7 @@ from templates.messages.friend_message import (
     SHARE_URL,
     friend_message,
 )
+from templates.messages.library_message import library_info_bubble, library_space_bubble
 
 COLORS = FLEX_THEME["colors"]
 
@@ -150,18 +149,12 @@ async def test_menu_splits_at_line_carousel_limit_and_deduplicates_aliases():
     assert await handler.auto_generate_default_menu("bus") is messages
 
 
-def test_jinja_cards_escape_dynamic_data_and_preserve_zero():
-    library_card = json.loads(
-        env.get_template("library_space.json.jinja").render(
-            spaces=[{"zonename": '討論室 "A"\n樓上', "count": 0}]
-        )
-    )
+def test_library_cards_preserve_dynamic_data_and_zero():
+    library_card = library_space_bubble([{"zonename": '討論室 "A"\n樓上', "count": 0}])
     assert FlexContainer.from_dict(library_card).to_dict() == library_card
     assert library_card["body"]["contents"][2]["contents"][1]["text"] == "0"
-    info_card = json.loads(
-        env.get_template("library_info.json.jinja").render(
-            data={"今日日期": '日期 "A"', "總館開館": "08:00\n22:00", "人社開館": "休館"}
-        )
+    info_card = library_info_bubble(
+        {"今日日期": '日期 "A"', "總館開館": "08:00\n22:00", "人社開館": "休館"}
     )
     assert FlexContainer.from_dict(info_card).to_dict() == info_card
 
