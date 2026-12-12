@@ -258,8 +258,8 @@ def test_share_postback_returns_working_friend_and_share_links(post, webhook_app
     messages = replied_messages(webhook_app)
     assert [message.type for message in messages] == ["text", "flex"]
     actions = messages[1].contents.footer.contents
-    assert actions[0].action.uri == ADD_FRIEND_URL
-    assert actions[1].action.uri == SHARE_URL
+    assert actions[0].action.uri == SHARE_URL
+    assert actions[1].action.uri == ADD_FRIEND_URL
 
 
 def test_unfollow_is_only_counted(post, webhook_app):

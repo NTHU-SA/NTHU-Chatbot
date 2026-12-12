@@ -314,7 +314,9 @@ class CommandHandler:
             title = ui(prefix, MODULES[module])
             actions = [col.actions[0].to_dict() for col in menu_columns]
             card = menu_card(
-                f"{icon} {title}", actions, primary=module in {"info", "library", "dining"}
+                f"{icon} {title}",
+                actions,
+                primary=module in {"info", "library", "dining", "magic"},
             )
             self._menu_cache[key] = [
                 FlexMessage(alt_text=title, contents=FlexContainer.from_dict(card))
