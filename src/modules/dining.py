@@ -1,11 +1,10 @@
 import datetime
 import random
 import re
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from linebot.v3.messaging import (
     CarouselColumn,
-    PostbackAction,
     QuickReply,
     QuickReplyItem,
     TextMessage,
@@ -13,11 +12,21 @@ from linebot.v3.messaging import (
 )
 
 from src.app.handlers.command_handler import command_handler
-from src.core.locale import ui
+from src.app.handlers.postbacks import button_action
+from src.core.locale import message, ui
 from src.utils import nthuapi
 from templates.messages.flex_theme import carousel_message
 
 DINING_API_ENDPOINT = "/dining"
+
+
+def dining_back(action="dining.open"):
+    return QuickReplyItem(
+        action=button_action(
+            action,
+            ui("返回", "Back") if action != "dining.open" else ui("🏠 回到主選單", "Back to menu"),
+        )
+    )
 
 
 def unavailable():
@@ -26,7 +35,8 @@ def unavailable():
             text=ui(
                 "😵‍💫 抱歉，目前無法取得餐廳資料，請稍後再試",
                 "Dining data is unavailable. Please try again.",
-            )
+            ),
+            quick_reply=QuickReply(items=[dining_back()]),
         )
     ]
 
@@ -91,8 +101,9 @@ def _create_restaurant_carousel_column(
         building_url = restaurant_info["area"]
     else:
         building_url = building
-    location_uri = f"https://www.google.com/maps/search/?api=1&query=國立清華大學{building_url}"
-    location_uri = quote(location_uri, safe=":/?&=")
+    location_uri = "https://www.google.com/maps/search/?" + urlencode(
+        {"api": 1, "query": f"國立清華大學{building_url}"}, quote_via=quote
+    )
     actions.append(
         URIAction(
             label=ui(f"📍 前往{building_url}"[:20], "Directions"),
@@ -105,6 +116,8 @@ def _create_restaurant_carousel_column(
         "\n🕛": restaurant_info["schedule"].get(schedule or _get_today_day_of_week()),
     }
 
+    area = ui(restaurant_info["area"], restaurant_info.get("area_en") or restaurant_info["area"])
+    name = ui(restaurant_info["name"], restaurant_info.get("name_en") or restaurant_info["name"])
     text = ""
 
     for key, value in text_parts.items():
@@ -115,7 +128,7 @@ def _create_restaurant_carousel_column(
     text = text[:55] + "..." if len(text) > 55 else text  # 避免 text 過長
 
     return CarouselColumn(
-        title=f"🍴 {restaurant_info['area']}/{restaurant_info['name']}"[:40],
+        title=f"🍴 {area}/{name}"[:40],
         text=text,
         thumbnail_image_url=restaurant_info["image"],
         actions=actions,
@@ -124,15 +137,10 @@ def _create_restaurant_carousel_column(
 
 @command_handler.add_command_with_menu(
     name="隨機餐廳",
+    menu_key="dining.random",
     title="🎲 隨機餐廳",
     description="讓系統隨機推薦一家餐廳，解決選擇困難！",
-    actions=[
-        PostbackAction(
-            label="來個隨機推薦",
-            data="@學生餐廳/隨機餐廳",
-            displayText="隨機推薦一家餐廳吧！",
-        )
-    ],
+    actions=[button_action("dining.random", "來個隨機推薦")],
 )
 async def handle_random_restaurant(event):
     """處理隨機餐廳指令。"""
@@ -156,18 +164,10 @@ async def handle_random_restaurant(event):
         quick_reply=QuickReply(
             items=[
                 QuickReplyItem(
-                    action=PostbackAction(
-                        label=ui("🎲 再來一家", "Another suggestion"),
-                        data="@學生餐廳/隨機餐廳",
-                        displayText="再來一家！",
-                    )
+                    action=button_action("dining.random", ui("🎲 再來一家", "Another suggestion"))
                 ),
                 QuickReplyItem(
-                    action=PostbackAction(
-                        label=ui("🏠 回到主選單", "Back to menu"),
-                        data="@學生餐廳",
-                        displayText="回到主選單",
-                    )
+                    action=button_action("dining.open", ui("🏠 回到主選單", "Back to menu"))
                 ),
             ]
         ),
@@ -177,15 +177,10 @@ async def handle_random_restaurant(event):
 
 @command_handler.add_command_with_menu(
     name="建築餐廳目錄",
+    menu_key="dining.directory",
     title="🏢 建築餐廳目錄",
     description="依建築物瀏覽餐廳列表。",
-    actions=[
-        PostbackAction(
-            label="查看餐廳目錄",
-            data="@學生餐廳/建築餐廳目錄",
-            displayText="查看建築餐廳目錄",
-        )
-    ],
+    actions=[button_action("dining.directory", "查看餐廳目錄")],
 )
 async def handle_building_directory(event):
     """處理建築餐廳目錄指令。"""
@@ -193,21 +188,39 @@ async def handle_building_directory(event):
     if not restaurant_data:
         return unavailable()
 
+    try:
+        page = max(1, int(event.params.get("page", 1)))
+    except ValueError:
+        return [TextMessage(text=ui("頁碼必須是整數", "Enter a valid page number."))]
+    per_page = 10
+    start = (page - 1) * per_page
     quick_replies = []
-
-    for building_info in restaurant_data:
+    for building_info in restaurant_data[start : start + per_page]:
+        name = building_info["building"]
+        label = ui(name, building_info.get("building_en") or name)
         quick_replies.append(
             QuickReplyItem(
-                action=PostbackAction(
-                    label=f"🏢 {building_info['building']}"[:20],
-                    displayText=f"查看{building_info['building']}的餐廳",
-                    data=f"@學生餐廳/建築餐廳 building_name={building_info['building']}",
-                )
+                action=button_action("dining.building", f"🏢 {label}"[:20], building_name=name)
             )
         )
-
-    if not quick_replies:
-        return [TextMessage(text=ui("😔 目前沒有餐廳資料", "No restaurant data available."))]
+    for target, label in ((page - 1, "nav.previous_page"), (page + 1, "nav.next_page")):
+        if 1 <= target <= 9999 and (target - 1) * per_page < len(restaurant_data):
+            quick_replies.append(
+                QuickReplyItem(
+                    action=button_action("dining.directory", message(label), page=target)
+                )
+            )
+    quick_replies.append(dining_back())
+    if start >= len(restaurant_data):
+        return [
+            TextMessage(
+                text=ui(
+                    "這一頁沒有餐廳，請回到選單重新查詢",
+                    "No restaurants on this page. Reopen the dining menu.",
+                ),
+                quick_reply=QuickReply(items=quick_replies),
+            )
+        ]
 
     building_directory_message = TextMessage(
         text=ui("請選擇建築物", "Choose a building"), quick_reply=QuickReply(items=quick_replies)
@@ -219,9 +232,15 @@ async def handle_building_directory(event):
 async def building_restaurant_command(event):
     """處理建築餐廳指令，顯示特定建築的餐廳列表。"""
     params = event.params
-    building_info = await nthuapi.get(
-        DINING_API_ENDPOINT, params={"building_name": params.get("building_name", "")}
-    )
+    name = params.get("building_name")
+    if not name:
+        return [
+            TextMessage(
+                text=ui("請提供建築物名稱", "Enter a building name."),
+                quick_reply=QuickReply(items=[dining_back("dining.directory")]),
+            )
+        ]
+    building_info = await nthuapi.get(DINING_API_ENDPOINT, params={"building_name": name})
     if not building_info:
         return unavailable()
     building_info = building_info[0]  # 回傳的是 list，只取第一個 dict
@@ -234,41 +253,32 @@ async def building_restaurant_command(event):
     if not columns:
         return unavailable()
     building_restaurants_carousel = carousel_message(
-        alt_text=ui(f"{building_name}餐廳列表", f"Dining at {building_name}"),
+        alt_text=ui(
+            f"{building_name}餐廳列表",
+            f"Dining at {building_info.get('building_en') or building_name}",
+        ),
         columns=columns[:10],
+        quick_reply=QuickReply(items=[dining_back("dining.directory"), dining_back()]),
     )
     return [building_restaurants_carousel]
 
 
 @command_handler.add_command_with_menu(
     name="週末餐廳選單",
+    menu_key="dining.days",
     title="☀️ 週末營業餐廳",
     description="查看週末有營業的餐廳。",
-    actions=[
-        PostbackAction(
-            label="查看週末營業",
-            data="@學生餐廳/週末餐廳選單",
-            displayText="查看週末有營業的餐廳！",
-        )
-    ],
+    actions=[button_action("dining.days", "查看週末營業")],
 )
 def handle_weekend_restaurants_menu(event):
     """處理週末營業餐廳指令。"""
     # 要求使用者選取週六或週日
     quick_replies = [
         QuickReplyItem(
-            action=PostbackAction(
-                label=ui("⭐ 週六", "Saturday"),
-                displayText="查看週六營業的餐廳",
-                data="@學生餐廳/週末餐廳 schedule=saturday",
-            )
+            action=button_action("dining.weekend", ui("⭐ 週六", "Saturday"), schedule="saturday")
         ),
         QuickReplyItem(
-            action=PostbackAction(
-                label=ui("⭐ 週日", "Sunday"),
-                displayText="查看週日營業的餐廳",
-                data="@學生餐廳/週末餐廳 schedule=sunday",
-            )
+            action=button_action("dining.weekend", ui("⭐ 週日", "Sunday"), schedule="sunday")
         ),
     ]
     return [
@@ -315,4 +325,5 @@ async def weekend_restaurants_command(event):
         )
         messages.append(carousel)
     messages = messages[:5]
+    messages[-1].quick_reply = QuickReply(items=[dining_back("dining.days"), dining_back()])
     return messages

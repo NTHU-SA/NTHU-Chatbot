@@ -6,10 +6,6 @@ from .bus_message import tr
 from .flex_theme import FLEX_THEME, bubble, button, inset, text
 
 
-def postback(label: str, command: str) -> dict:
-    return {"type": "postback", "label": label, "data": command}
-
-
 def website(label: str, url: str) -> dict:
     return {"type": "uri", "label": label, "uri": url}
 

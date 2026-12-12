@@ -5,9 +5,10 @@
 
 from copy import copy
 
-from linebot.v3.messaging import TextMessage
+from linebot.v3.messaging import FlexMessage, TextMessage
 
 from src.app.handlers.command_handler import command_handler
+from src.core.locale import message
 from templates.messages.onboarding_message import (
     TASK_BY_MODULE,
     next_task,
@@ -32,7 +33,7 @@ async def start_task(event):
     module = event.params.get("n")
     task = TASK_BY_MODULE.get(module)
     if task is None:
-        return [TextMessage(text="🤔 沒有這個任務，輸入「@新手」重新開始")]
+        return [TextMessage(text=message("onboarding.invalid"))]
 
     previous = parse_done(event.params.get("done"))
     _module, _label, _button, command = task
@@ -45,8 +46,10 @@ async def start_task(event):
         # 不打勾，同一顆按鈕再給一次
         return [TextMessage(text=feature), progress_message(previous)]
 
-    done = previous | {module}
     messages = list(feature or [])
+    done = (
+        previous | {module} if any(isinstance(item, FlexMessage) for item in messages) else previous
+    )
 
     tail = TextMessage(text=reward_text()) if next_task(done) is None else progress_message(done)
     # LINE 只顯示最後一則的 Quick Reply。功能的下一步（例如公車的上山／下山）

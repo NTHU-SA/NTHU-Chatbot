@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from src.app.handlers.command_handler import command_handler
+from src.app.handlers.postbacks import DecodedPostback, decode
 from src.infrastructure.transport.tdx import TdxClient, TransportUnavailable
 from src.modules.bus import bus, transport
 from templates.messages.flex_theme import FLEX_THEME
@@ -377,8 +378,6 @@ async def test_city_compares_next_arrivals_and_links_to_remaining_routes(monkeyp
     assert [c["text"] for c in rows[0]["contents"]] == ["10", "To Science Park", "Arriving"]
     assert rows[1]["contents"][0]["text"] == "1"
     picker = card["quickReply"]["items"][2]["action"]["data"]
-    from src.app.handlers.postbacks import decode
-
     choices, _ = await command(decode(picker))
     next_page = choices["contents"]["body"]["contents"][-1]["action"]
     assert next_page["label"] == "Next page"
@@ -398,6 +397,24 @@ async def test_shuttle_entry_starts_with_directions_and_carries_ancillary_links(
         "Transport menu",
     ]
     assert actions[-1]["data"] == "v=1&a=transport.open&lang=en"
+
+
+async def test_city_route_picker_filters_direction_before_listing_routes(monkeypatch):
+    data = [
+        {"Direction": 0, "RouteName": {"Zh_tw": "83"}},
+        {"Direction": 1, "RouteName": {"Zh_tw": "181"}},
+    ]
+    arrivals = AsyncMock(return_value=data)
+    monkeypatch.setattr(transport.tdx, "bus_arrivals", arrivals)
+    monkeypatch.setenv("TRANSPORT_ENABLED", "true")
+    payload = DecodedPostback(
+        "transport.city", "en", {"stop": "north", "direction": "0", "route": "83", "choose": "1"}
+    )
+    (message,) = await command_handler.process_message(payload, None)
+    buttons = [item.action for item in message.contents.body.contents if item.type == "button"]
+    assert [item.label for item in buttons] == ["All routes", "83"]
+    assert decode(buttons[-1].data).params == {"stop": "north", "direction": "0", "route": "83"}
+    arrivals.assert_awaited_once_with("city", "", transport.CITY_STOPS["north"][0])
 
 
 async def test_an_outage_is_stated_once_not_once_per_station(monkeypatch):
@@ -548,3 +565,52 @@ async def test_table_rows_have_room_above_and_below(monkeypatch):
     assert rows, "表格至少要有標頭那一列"
     for row in rows:
         assert row["paddingTop"] == row["paddingBottom"] == FLEX_THEME["spacing"]["table_row"]
+
+
+async def test_both_directions_of_a_route_sit_together(monkeypatch):
+    """依時間排時，182 的兩個方向會被別的路線隔開，得在整張表裡找同一個號碼。"""
+    now = datetime.now(UTC).isoformat()
+
+    def arrival(route, direction, destination, seconds):
+        return {
+            "RouteName": {"Zh_tw": route},
+            "SubRouteUID": f"{route}-{direction}",
+            "Direction": direction,
+            "DestinationStopName": {"Zh_tw": destination},
+            "StopStatus": 0,
+            "EstimateTime": seconds,
+            "SrcUpdateTime": now,
+            "UpdateTime": now,
+        }
+
+    monkeypatch.setattr(
+        transport.tdx,
+        "bus_arrivals",
+        AsyncMock(
+            return_value=[
+                arrival("182", 0, "北大橋", 60),
+                arrival("2", 0, "火車站", 300),
+                arrival("182", 1, "高鐵新竹站", 900),
+            ]
+        ),
+    )
+    card, _ = await command("@公車/交通市公車 stop=nthu")
+    rows = [
+        [cell["text"] for cell in row["contents"]]
+        for row in card["contents"]["body"]["contents"]
+        if row["type"] == "box"
+    ]
+    assert [row[0] for row in rows] == ["182", " ", "2"]
+    assert [row[1] for row in rows] == ["往北大橋", "往高鐵新竹站", "往火車站"]
+    # 路線之間仍然照最快到的那班排：182 最快 1 分鐘，所以排在 2 前面。
+    assert rows[0][2] != rows[2][2]
+
+
+def test_a_repeated_route_number_is_blanked_only_after_truncation():
+    """看得到的第一列一定帶著號碼；空字串會被 LINE 以 must be non-empty text 退掉。"""
+    views = [
+        {"title": "182", "heading": "往北大橋", "primary": "約 1 分"},
+        {"title": "182", "heading": "往高鐵新竹站", "primary": "末班已過"},
+    ]
+    assert transport.route_rows(views)[1][0] == " "
+    assert transport.route_rows(views[1:])[0][0] == "182"

@@ -1,7 +1,12 @@
-"""Versioned LINE action contract. Legacy commands still enter the same dispatcher."""
+"""Versioned LINE action contract and shared builders."""
 
 import re
-from urllib.parse import parse_qsl, urlencode
+from dataclasses import dataclass
+from urllib.parse import parse_qsl, quote_plus, urlencode
+
+from linebot.v3.messaging import PostbackAction
+
+from src.core.locale import current_locale
 
 COMMANDS = {
     "transport.open": "@公車",
@@ -9,12 +14,22 @@ COMMANDS = {
     "transport.city": "@公車/交通市公車",
     "transport.coach": "@公車/交通客運",
     "transport.bike": "@公車/交通YouBike",
+    "shuttle.direction": "@公車/動態公車查詢",
+    "shuttle.stops": "@公車/選擇站點",
+    "shuttle.arrivals": "@公車/查詢站點與方向",
+    "shuttle.timetable": "@公車/交通班表",
+    "shuttle.notices": "@公車/最新公車資訊公告",
+    "shuttle.main_map": "@公車/校本部公車",
+    "shuttle.nanda_map": "@公車/南大專車",
     "info.open": "@公佈欄",
     "affair.open": "@校務專區",
     "map.open": "@地圖",
     "magic.open": "@神奇海螺",
     "library.open": "@圖書館",
     "dining.open": "@學生餐廳",
+    "menu.open": "@選單",
+    "onboarding.open": "@新手",
+    "onboarding.task": "@新手/任務",
     "library.spaces": "@圖書館/空間狀況",
     "library.news": "@圖書館/rss",
     "info.jobs": "@公佈欄/清華校內工讀",
@@ -30,81 +45,156 @@ COMMANDS = {
     "dining.weekend": "@學生餐廳/週末餐廳",
     "help.open": "@說明",
 }
-ACTION_IDS = {cmd: key for key, cmd in COMMANDS.items()}
-ACTION_IDS["@公車/交通"] = "transport.open"
+ENGLISH_COMMANDS = {
+    "@" + action.replace(".", "/").removesuffix("/open"): command
+    for action, command in COMMANDS.items()
+}
+
+LANGUAGES = {"en", "zh"}
+SHUTTLE_FILTERS = {
+    "route": "all|main|nanda",
+    "day": "current|weekday|weekend",
+    "time": r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?",
+    "limit": "[1-9][0-9]{0,3}",
+}
+NAME = r"[^\x00-\x1f\x7f]{1,100}"
+SHUTTLE_DIRECTION = "up|down|all"
+SHUTTLE_STOP = "north|general2|maple|humanities|tsmc|parking|south|nanda"
+PAGE = "[1-9][0-9]{0,3}"
+CITY_ROUTE = r"[0-9A-Za-zÀ-ž\u3400-\u9fff-]{1,15}"
+TASK = "bus|library|dining"
 PARAMS = {
-    "library.news": {"type": "news|eresources|exhibit|branches", "page": "[1-9][0-9]{0,3}"},
-    "map.location": {"query": r"[^\s=]{1,100}"},
-    "dining.building": {"building_name": r"[^\s=]{1,100}"},
+    "library.news": {"type": "news|eresources|exhibit|branches", "page": PAGE},
+    "map.location": {"query": NAME},
+    "dining.building": {"building_name": NAME},
+    "dining.directory": {"page": PAGE},
     "dining.weekend": {"schedule": "saturday|sunday|weekday|today"},
     "transport.city": {
         "direction": "all|0|1",
-        "route": r"[0-9A-Za-zÀ-ž\u3400-\u9fff-]{1,15}",
+        "route": CITY_ROUTE,
         "stop": "nanda|north|nthu|station",
         "choose": "1",
-        "page": "[1-9][0-9]{0,3}",
+        "page": PAGE,
     },
     "transport.coach": {"direction": "taipei|hsinchu|0|1", "stop": "station|mackay|nthu"},
     "transport.bike": {"stop": "all|north|delta|nanda"},
+    "shuttle.direction": SHUTTLE_FILTERS,
+    "shuttle.stops": SHUTTLE_FILTERS | {"direction": SHUTTLE_DIRECTION},
+    "shuttle.arrivals": SHUTTLE_FILTERS
+    | {"direction": SHUTTLE_DIRECTION, "stop": SHUTTLE_STOP, "stop_name": NAME},
+    "shuttle.timetable": SHUTTLE_FILTERS
+    | {"direction": SHUTTLE_DIRECTION, "stop": SHUTTLE_STOP, "stop_name": NAME},
+    "onboarding.task": {"n": TASK, "done": rf"(?:{TASK})(?:,(?:{TASK})){{0,2}}"},
 }
+REQUIRED = {
+    "shuttle.stops": {"direction"},
+    "shuttle.arrivals": {"direction"},
+    "onboarding.task": {"n"},
+}
+MAX_DATA = 300
+
+
+@dataclass(frozen=True)
+class DecodedPostback:
+    action: str
+    lang: str
+    params: dict[str, str]
+
+    @property
+    def command(self):
+        return COMMANDS[self.action]
+
+
+def _validate(action, lang, params):
+    if action not in COMMANDS or lang not in LANGUAGES:
+        raise ValueError("action or language")
+    allowed = PARAMS.get(action, {})
+    if (
+        any(
+            key not in allowed or not value.strip() or not re.fullmatch(allowed[key], value)
+            for key, value in params.items()
+        )
+        or not REQUIRED.get(action, set()) <= params.keys()
+    ):
+        raise ValueError("invalid parameters")
+    if action == "transport.city" and (
+        params and "stop" not in params or "page" in params and params.get("choose") != "1"
+    ):
+        raise ValueError("missing stop or route picker")
+    if action == "shuttle.arrivals" and ("stop" in params) == ("stop_name" in params):
+        raise ValueError("expected one stop identifier")
+
+
+def _compact_quote(value, safe="", encoding=None, errors=None):
+    # LINE limits data by character count. Raw Unicode is also accepted by parse_qsl.
+    return "".join(c if not c.isascii() else quote_plus(c, safe) for c in value)
+
+
+def _check_length(data):
+    if len(data.encode("utf-16-le")) // 2 > MAX_DATA:
+        raise ValueError("postback data exceeds the LINE limit")
 
 
 def encode(action, lang, **params):
-    return urlencode({"v": "1", "a": action, **params, "lang": lang})
+    params = {key: str(value) for key, value in params.items() if value is not None}
+    _validate(action, lang, params)
+    fields = {"v": "1", "a": action, **params, "lang": lang}
+    data = urlencode(fields)
+    if len(data) > MAX_DATA:
+        data = urlencode(fields, quote_via=_compact_quote)
+    _check_length(data)
+    return data
 
 
 def decode(data):
-    pairs = parse_qsl(data, keep_blank_values=True, strict_parsing=True, max_num_fields=10)
+    _check_length(data)
+    if re.search(r"%(?![0-9a-fA-F]{2})", data):
+        raise ValueError("invalid URL encoding")
+    pairs = parse_qsl(
+        data, keep_blank_values=True, strict_parsing=True, errors="strict", max_num_fields=10
+    )
     fields = dict(pairs)
     if len(fields) != len(pairs) or fields.pop("v", None) != "1":
         raise ValueError("version or duplicate")
     action = fields.pop("a", "")
     lang = fields.pop("lang", "")
-    if action not in COMMANDS or lang not in {"en", "zh"}:
-        raise ValueError("action or language")
-    allowed = PARAMS.get(action, {})
-    if any(k not in allowed or not re.fullmatch(allowed[k], v) for k, v in fields.items()):
-        raise ValueError("invalid parameters")
-    if action == "transport.city" and (
-        fields and "stop" not in fields or "page" in fields and fields.get("choose") != "1"
-    ):
-        raise ValueError("missing stop or route picker")
-    return " ".join([COMMANDS[action], f"lang={lang}", *(f"{k}={v}" for k, v in fields.items())])
+    _validate(action, lang, fields)
+    return DecodedPostback(action, lang, fields)
+
+
+def action_data(action, label, *, lang=None, display_text=None, **params):
+    result = {
+        "type": "postback",
+        "label": label,
+        "data": encode(action, lang or current_locale.get(), **params),
+    }
+    if display_text is not None:
+        result["displayText"] = display_text
+    return result
+
+
+def button_action(action, label, **kwargs):
+    return PostbackAction.from_dict(action_data(action, label, **kwargs))
 
 
 def reply_language(data):
-    if data.endswith("-en") or data.strip().lower() == "help":
-        return "en"
+    """Read a valid language even when a postback has an invalid action or parameter."""
+    parts = data.split()
+    if not parts:
+        return None
+    head, *parts = parts
     if data.startswith("@"):
-        parts = data.split()
-        lang = dict(p.split("=", 1) for p in parts[1:] if "=" in p).get("lang")
-        return lang if lang in {"zh", "en"} else ("en" if parts[0] == "@公車/transport" else "zh")
-    return "en" if ("lang", "en") in parse_qsl(data) else "zh"
-
-
-def localize_actions(node, lang):
-    """Update only command actions on the serialized reply, leaving source content intact."""
-    if isinstance(node, list):
-        for child in node:
-            localize_actions(child, lang)
-    elif isinstance(node, dict):
-        for child in node.values():
-            localize_actions(child, lang)
-        kind = node.get("type")
-        command = node.get("data" if kind == "postback" else "text", "")
-        if kind not in {"message", "postback"} or not command.startswith("@"):
-            return
-        head, *pairs = command.split()
-        params = dict(pair.split("=", 1) for pair in pairs if "=" in pair)
-        locale = params.pop("lang", lang)
-        if head in ACTION_IDS and params.keys() <= PARAMS.get(ACTION_IDS[head], {}).keys():
-            node["data"] = encode(ACTION_IDS[head], locale, **params)
-        elif lang == "en" and " lang=" not in command:
-            node["data"] = command + " lang=en"
-        elif kind == "postback":
-            return
-        else:
-            node["data"] = command
-        node["type"] = "postback"
-        node.pop("text", None)
-        node.pop("displayText", None)
+        values = dict(p.split("=", 1) for p in parts if "=" in p)
+        lang = values.get("lang")
+        if lang in LANGUAGES:
+            return lang
+        if head in ENGLISH_COMMANDS or head == "@公車/transport":
+            return "en"
+        return None
+    if data.strip().lower() == "help":
+        return "en"
+    try:
+        langs = [value for key, value in parse_qsl(data, max_num_fields=10) if key == "lang"]
+    except ValueError:
+        return None
+    return langs[0] if len(langs) == 1 and langs[0] in LANGUAGES else None

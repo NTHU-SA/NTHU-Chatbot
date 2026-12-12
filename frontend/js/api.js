@@ -1,3 +1,5 @@
+import { errorText, t } from "./locale.js";
+
 // Backend access. The page is served by Firebase Hosting and calls the Cloud Run
 // API directly (CORS); identity comes from an Auth0 access token (see auth.js),
 // which the backend verifies. No secrets live here —
@@ -9,7 +11,7 @@ let apiBase = "";
 
 export async function loadConfig() {
   const res = await fetch("./config.json", { cache: "no-store" });
-  if (!res.ok) throw new Error("config.json unavailable");
+  if (!res.ok) throw new Error(t("config_failed"));
   const cfg = await res.json();
   apiBase = String(cfg.apiBase || "").replace(/\/+$/, "");
   return cfg;
@@ -33,14 +35,16 @@ export async function api(path, opts = {}) {
     try { detail = (await res.json()).detail || detail; } catch (_) { /* ignore */ }
     // Structured errors look like {code, message}, e.g. {code: "consent_required"}.
     const structured = detail && typeof detail === "object" && !Array.isArray(detail);
-    const message = structured ? detail.message || detail.code : Array.isArray(detail) ? "輸入格式有誤" : detail;
-    const err = new Error(message);
+    const raw = structured ? detail.message || "" : Array.isArray(detail) ? "" : detail;
+    const err = new Error(raw);
+    err.dailyQuota = res.status === 429 && /額度/.test(raw);
     err.status = res.status;
     if (structured) {
       err.code = detail.code;
       err.candidates = detail.candidates;
       err.version = detail.version;
     }
+    err.message = errorText(err);
     throw err;
   }
   return res;

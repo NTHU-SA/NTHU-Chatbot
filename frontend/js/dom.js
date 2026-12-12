@@ -1,3 +1,5 @@
+import { t } from "./locale.js";
+
 // Shared DOM references, page state and small view helpers.
 
 export const $ = (id) => document.getElementById(id);
@@ -118,11 +120,12 @@ export function updateScrollButton() {
 export function updateControls() {
   el.sendBtn.disabled = state.busy || state.loading || !el.input.value.trim();
   el.newBtn.disabled = state.busy || state.loading;
+  $("languageSelect").disabled = state.busy || state.loading;
   el.composer.classList.toggle("busy", state.busy);
   el.composer.setAttribute("aria-busy", String(state.busy));
-  el.sendBtn.setAttribute("aria-label", state.busy ? "回覆中" : "送出");
-  el.sendBtn.title = state.busy ? "回覆中" : "送出";
-  const status = state.busy ? "回覆中…" : state.loading ? "載入對話中…" : "";
+  el.sendBtn.setAttribute("aria-label", t(state.busy ? "responding" : "send"));
+  el.sendBtn.title = t(state.busy ? "responding" : "send");
+  const status = state.busy ? t("responding_status") : state.loading ? t("loading_chat_status") : "";
   if (el.composerStatus.textContent !== status) el.composerStatus.textContent = status;
 }
 
@@ -145,7 +148,7 @@ export function autosize() {
 // Resolves true only when the OK button is pressed. The form's submit event fires
 // synchronously with the pressed button; "close" alone is not reliable (Chrome
 // defers it while the page is hidden), so whichever signal comes first wins.
-export function confirmDialog(text, okLabel = "刪除") {
+export function confirmDialog(text, okLabel = t("delete")) {
   return new Promise((resolve) => {
     const dlg = el.confirmDlg;
     const form = dlg.querySelector("form");

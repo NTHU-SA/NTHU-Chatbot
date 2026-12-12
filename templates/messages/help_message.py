@@ -1,6 +1,7 @@
 from linebot.v3.messaging import FlexContainer, FlexMessage
 
-from src.core.locale import ui
+from src.app.handlers.postbacks import ENGLISH_COMMANDS, action_data
+from src.core.locale import current_locale, message, ui
 
 from .flex_theme import bubble, inset, text
 from .friend_message import friend_actions
@@ -21,6 +22,11 @@ def help_message(prefixes: list[str], liff_id: str | None = None) -> FlexMessage
     `liff_id` 有值時附上直接開啟網頁對話的按鈕。
     """
     commands = "、".join(f"@{prefix}" for prefix in prefixes)
+    commands_en = ", ".join(
+        alias
+        for alias, command in ENGLISH_COMMANDS.items()
+        if "/" not in alias and command[1:] in prefixes
+    )
     sections = [
         _section(
             ui("💬 問本汪任何校園問題", "Campus questions"),
@@ -38,10 +44,12 @@ def help_message(prefixes: list[str], liff_id: str | None = None) -> FlexMessage
         _section(
             ui("⚡ 快速指令", "Quick commands"),
             [
-                ui(f"輸入 {commands}，或直接點下方選單。", f"Enter {commands}, or use the menu."),
+                ui(
+                    f"輸入 {commands}，或直接點下方選單。", f"Enter {commands_en}, or use the menu."
+                ),
                 ui(
                     "指令後面可以接功能名稱，例如「@圖書館/空間狀況」；只打前綴會列出該分類的選單。",
-                    "Add a feature name, e.g. @圖書館/空間狀況, or enter a prefix to open its menu.",
+                    "Add a feature name, e.g. @library/spaces, or enter a prefix to open its menu.",
                 ),
             ],
         ),
@@ -70,10 +78,16 @@ def help_message(prefixes: list[str], liff_id: str | None = None) -> FlexMessage
             {
                 "type": "uri",
                 "label": ui("開始和本汪聊天", "Start web chat"),
-                "uri": liff_url(liff_id),
+                "uri": liff_url(liff_id, lang=current_locale.get()),
             }
         )
     actions.extend(friend_actions())
+    actions.extend(
+        [
+            action_data("menu.open", message("nav.menu")),
+            action_data("onboarding.open", ui("新手任務", "Getting started")),
+        ]
+    )
     card = bubble(ui("清華校園情報員使用說明 ฅ'ω'ฅ", "Campus assistant help"), sections, actions)
     return FlexMessage(
         alt_text=ui("清華校園情報員使用說明", "Campus assistant help"),

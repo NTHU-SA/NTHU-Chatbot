@@ -8,7 +8,7 @@
   function showStorageWarning() {
     const status = document.getElementById("themeStatus");
     if (!status || !storageUnavailable) return;
-    status.textContent = "瀏覽器無法儲存外觀設定，這次仍會套用。";
+    if (!status.textContent) status.textContent = "瀏覽器無法儲存外觀設定，這次仍會套用。";
     status.hidden = false;
   }
 

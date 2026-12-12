@@ -1,3 +1,5 @@
+import { applyLocale, entryPath, language, samePath, t } from "./locale.js";
+
 // Sign-in. Every sign-in goes through Auth0 (Authorization Code + PKCE) and sends an
 // Auth0 access token for this environment's API (provider "auth0"); the token carries the
 // NTHUSA ID, which is the user's id in the backend. In an ordinary browser the user picks
@@ -28,27 +30,20 @@ function callbackUrl() {
   return `${location.origin}/`;
 }
 
-// Only same-origin paths may be restored after login (no open redirect).
-function samePath(value) {
-  try {
-    const url = new URL(value || "/", location.origin);
-    return url.origin === location.origin ? url.pathname + url.search : "/";
-  } catch (_) {
-    return "/";
-  }
-}
-
 // A liff.line.me link lands here as ?liff.state=<path?query>; liff.init would restore it,
 // but the page never initialises LIFF.
 function restoreLiffState() {
   const state = new URLSearchParams(location.search).get("liff.state");
-  if (state) history.replaceState(null, "", samePath(state));
+  if (state) history.replaceState(null, "", entryPath(new URL(location.href)));
 }
 
 async function loginWithAuth0() {
   await auth0.loginWithRedirect({
     appState: { returnTo: location.pathname + location.search },
-    ...(connection && { authorizationParams: { connection } }),
+    authorizationParams: {
+      ui_locales: language() === "en" ? "en" : "zh-TW",
+      ...(connection && { connection }),
+    },
   });
 }
 
@@ -89,6 +84,7 @@ async function startAuth0(cfg) {
 
   if (isCallback()) await finishRedirect();
   else restoreLiffState();
+  applyLocale();
 
   try {
     await auth0.getTokenSilently();
@@ -102,7 +98,7 @@ async function startAuth0(cfg) {
 
 // Returns false when the page is navigating away to a login page.
 export async function signIn(cfg) {
-  if (!cfg.auth0) throw new Error("登入服務尚未設定，請稍後再試。");
+  if (!cfg.auth0) throw new Error(t("auth_config"));
   // liff.isInClient() works without liff.init().
   if (liff.isInClient()) {
     connection = cfg.auth0.lineConnection || null;
@@ -128,7 +124,7 @@ export async function accessToken() {
 export async function relogin() {
   let last = 0;
   try { last = Number(sessionStorage.getItem(RELOGIN_KEY)) || 0; } catch (_) { /* storage off */ }
-  if (Date.now() - last < RELOGIN_COOLDOWN_MS) throw new Error("登入驗證失敗，請稍後再試。");
+  if (Date.now() - last < RELOGIN_COOLDOWN_MS) throw new Error(t("auth_failed"));
   try { sessionStorage.setItem(RELOGIN_KEY, String(Date.now())); } catch (_) { /* storage off */ }
   await loginWithAuth0();
   throw new Error("re-login");

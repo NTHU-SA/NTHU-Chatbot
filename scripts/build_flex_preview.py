@@ -14,6 +14,8 @@ sys.path.insert(0, str(ROOT))
 from linebot.v3.messaging import FlexContainer, FlexMessage  # noqa: E402
 
 from src.app.handlers.command_handler import command_handler  # noqa: E402
+from src.core.locale import current_locale  # noqa: E402
+from src.infrastructure.transport.tdx import TransportUnavailable  # noqa: E402
 from src.modules import dining  # noqa: E402
 from src.modules.bus import bus, transport  # noqa: E402
 from src.modules.library import library  # noqa: E402
@@ -21,7 +23,7 @@ from src.utils import announcecrawler  # noqa: E402
 from templates.messages import help_message, open_web_chat, system_message  # noqa: E402
 from templates.messages.bus_message import no_bus_bubble  # noqa: E402
 from templates.messages.friend_message import friend_message  # noqa: E402
-from templates.messages.onboarding_message import progress_card  # noqa: E402
+from templates.messages.onboarding_message import progress_message  # noqa: E402
 
 OUTPUT = ROOT / "frontend" / "flex-preview-data.js"
 PREVIEW_LIFF_ID = "0000000000-preview"
@@ -48,26 +50,60 @@ async def build_samples() -> list[dict]:
             }
         )
 
-    add(
-        "ai",
-        "AI 網頁對話",
-        "保留問題預覽與原本的對話連結；示例 LIFF ID 不會開啟真實對話。",
-        [
-            open_web_chat(
-                PREVIEW_LIFF_ID, "明天早上從校本部到南大，要在哪裡搭校巴？", session_key="preview"
+    for lang in ("zh", "en"):
+        token = current_locale.set(lang)
+        try:
+            add(
+                "ai" if lang == "zh" else "ai-en",
+                "AI 網頁對話" if lang == "zh" else "Open web chat",
+                "示例 LIFF ID 保留語言、問題與對話參數。",
+                [
+                    open_web_chat(
+                        PREVIEW_LIFF_ID,
+                        "明天早上從校本部到南大，要在哪裡搭校巴？",
+                        session_key="preview",
+                    )
+                ],
             )
-        ],
-    )
-    add(
-        "quest",
-        "新手任務進度",
-        "做完一個任務後接的卡。進度編在按鈕裡，不存；卡會留在聊天室，Quick Reply 不會。",
-        [
-            FlexMessage(
-                alt_text="新手任務進度", contents=FlexContainer.from_dict(progress_card({"bus"}))
+            add(
+                "quest" if lang == "zh" else "quest-en",
+                "新手任務進度" if lang == "zh" else "Getting started checklist",
+                "已完成第一項。下一個任務的 payload 保留語言與進度。",
+                [progress_message({"bus"})],
             )
-        ],
-    )
+            entries = [
+                {"title": f"圖書館公告（示範）{i}", "pubDate": "2026-10-04"} for i in range(11)
+            ]
+            with patch.object(library.nthuapi, "get", AsyncMock(return_value=entries)):
+                for page in (1, 2):
+                    add(
+                        f"news-{lang}-{page}",
+                        (
+                            f"圖書館消息 · 第 {page} 頁"
+                            if lang == "zh"
+                            else f"Library news · Page {page}"
+                        ),
+                        "公告標題保留來源原文，分頁控制使用目前語言。",
+                        await command_handler.process_message(
+                            f"@圖書館/rss type=news page={page}", "preview"
+                        ),
+                    )
+            with (
+                patch.object(transport, "transport_enabled", return_value=True),
+                patch.object(
+                    transport.tdx, "bus_arrivals", AsyncMock(side_effect=TransportUnavailable)
+                ),
+            ):
+                add(
+                    f"transport-city-error-{lang}",
+                    "市公車連線異常" if lang == "zh" else "City bus unavailable",
+                    "即時服務中斷時，仍可更新、選擇備援路線或返回站點選單。",
+                    await command_handler.process_message(
+                        "@公車/交通市公車 stop=nanda direction=0", "preview"
+                    ),
+                )
+        finally:
+            current_locale.reset(token)
     add(
         "friends",
         "加入與分享",

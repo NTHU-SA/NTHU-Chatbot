@@ -3,6 +3,7 @@ from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from src.app.handlers.postbacks import decode
 from src.modules import dining
 from src.modules import map as campus_map
 from src.modules.bus import bus
@@ -36,7 +37,7 @@ async def test_bus_stop_picker_uses_canonical_endpoint_without_mutating_cached_d
     get.assert_awaited_once_with("/buses/stops")
     action = messages[0].quick_reply.items[0].action
     assert action.label == "North Gate"
-    assert "stop_name=North Gate direction=down" in action.data
+    assert decode(action.data).params == {"stop_name": "North Gate", "direction": "down"}
     assert stops == original
 
 
@@ -201,7 +202,9 @@ async def test_dining_directory_and_building_lookup_use_canonical_endpoint():
         restaurants = await dining.building_restaurant_command(command(building_name="Food Court"))
     assert get.await_args_list[0].args == ("/dining",)
     get.assert_awaited_with("/dining", params={"building_name": "Food Court"})
-    assert "building_name=Food Court" in directory[0].quick_reply.items[0].action.data
+    assert decode(directory[0].quick_reply.items[0].action.data).params == {
+        "building_name": "Food Court"
+    }
     assert restaurants[0].type == "flex"
     assert buildings == original
 
@@ -310,7 +313,7 @@ async def test_map_exact_matches_still_take_priority_over_fuzzy_results():
         {"name": "Main Library", "latitude": "24.79", "longitude": "120.99"},
     ]
     with fake_api(campus_map, locations):
-        messages = await campus_map.handle_location_command(command(query="Main_space_Library"))
+        messages = await campus_map.handle_location_command(command(query="Main Library"))
     assert len(messages) == 1
     assert messages[0].title == "Main Library"
 
@@ -357,7 +360,7 @@ def test_menu_module_points_at_real_modules():
 
     for registered in command_handler.modules["menu"].commands.values():
         data = registered.menu_info.actions[0].data
-        prefix = data[1:].split("/")[0]
+        prefix = decode(data).command[1:].split("/")[0]
         assert prefix in command_handler.prefix_to_module_name, data
 
 
