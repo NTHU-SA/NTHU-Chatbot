@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from src.app.handlers.postbacks import decode
+from src.core.locale import current_locale
 from src.modules import dining
 from src.modules import map as campus_map
 from src.modules.bus import bus
@@ -318,9 +319,21 @@ async def test_map_missing_location_query_does_not_call_api():
 
 async def test_map_picker_uses_canonical_locations_endpoint(monkeypatch):
     monkeypatch.delenv("CORS_ALLOWED_ORIGINS", raising=False)
-    locations = [{"name": "Main Library", "latitude": "24.79", "longitude": "120.99"}]
-    with fake_api(campus_map, locations) as get:
-        messages = await campus_map.list_quick_reply(command())
+    locations = [
+        {
+            "name": "總圖書館",
+            "name_en": "Main Library",
+            "latitude": "24.79",
+            "longitude": "120.99",
+        },
+        {"name": "沒有英文名稱", "latitude": "24.78", "longitude": "120.98"},
+    ]
+    token = current_locale.set("en")
+    try:
+        with fake_api(campus_map, locations) as get:
+            messages = await campus_map.list_quick_reply(command())
+    finally:
+        current_locale.reset(token)
     get.assert_awaited_once_with("/locations")
     assert [message.type for message in messages] == ["image", "image", "text"]
     assert [message.original_content_url for message in messages[:2]] == list(
@@ -330,10 +343,12 @@ async def test_map_picker_uses_canonical_locations_endpoint(monkeypatch):
         f"{campus_map.DEFAULT_CAMPUS_MAP_PREVIEW_ORIGIN}/{path}"
         for path in campus_map.CAMPUS_MAP_PREVIEW_PATHS
     ]
-    assert "3D 校園地圖" in messages[2].text
+    assert "3D campus guide" in messages[2].text
     assert campus_map.CAMPUS_3D_MAP_URL in messages[2].text
-    assert "你也可以輸入你想前往的地點，讓本汪幫你查！" in messages[2].text
-    assert messages[2].quick_reply.items[0].action.label == "Main Library"
+    assert "You can also enter where you want to go" in messages[2].text
+    quick_reply_items = messages[2].quick_reply.items
+    assert [item.action.label for item in quick_reply_items] == ["Main Library"]
+    assert decode(quick_reply_items[0].action.data).params == {"query": "Main Library"}
 
 
 async def test_map_picker_keeps_images_when_locations_are_unavailable():
@@ -369,6 +384,34 @@ async def test_map_exact_matches_still_take_priority_over_fuzzy_results():
         messages = await campus_map.handle_location_command(command(query="Main Library"))
     assert len(messages) == 1
     assert messages[0].title == "Main Library"
+
+
+async def test_map_english_name_matches_exactly_and_localizes_location_card():
+    locations = [
+        {
+            "name": "社團空間分館",
+            "name_en": "Student Club Room",
+            "latitude": "24.80",
+            "longitude": "121.00",
+        },
+        {
+            "name": "社團空間",
+            "name_en": "Student Club Room Annex",
+            "latitude": "24.79",
+            "longitude": "120.99",
+        },
+    ]
+    token = current_locale.set("en")
+    try:
+        with fake_api(campus_map, locations) as get:
+            messages = await campus_map.handle_location_command(command(query="Student Club Room"))
+    finally:
+        current_locale.reset(token)
+
+    get.assert_awaited_once_with("/locations", params={"name": "Student Club Room", "fuzzy": True})
+    assert len(messages) == 1
+    assert messages[0].title == "Student Club Room"
+    assert messages[0].address == "Student Club Room"
 
 
 async def test_department_directory_fetches_canonical_directory():

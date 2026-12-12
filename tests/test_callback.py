@@ -575,9 +575,13 @@ def test_registered_features_round_trip_with_the_real_dispatcher(
     assert len(open_feature("affair.open")[0].contents.contents) == 4
 
     map_menu = open_feature("map.open")
-    location = follow(map_menu, "map.location", query=place)
-    assert ("/locations", {"name": place, "fuzzy": True}) in api_calls
+    map_place = place if lang == "zh" else "Student Club Room"
+    map_action = action(map_menu, "map.location", query=map_place)
+    assert map_action["label"] == map_place[:20]
+    location = follow(map_menu, "map.location", query=map_place)
+    assert ("/locations", {"name": map_place, "fuzzy": True}) in api_calls
     assert location[0].title == ("Student Club Room" if lang == "en" else place)
+    assert location[0].address == ("Student Club Room" if lang == "en" else place)
     follow(location, "map.open")
 
     library = open_feature("library.open")
