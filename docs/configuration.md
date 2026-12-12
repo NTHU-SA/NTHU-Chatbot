@@ -59,7 +59,7 @@ staging / prod 各自注入 LIFF ID 與金鑰，不寫進 repo；更換 LIFF app
 
 ## Rich Menu
 
-在 repo 根目錄執行本機計畫，檢查四張 PNG（2500 × 1000）、熱區、功能 payload、LIFF URL 與原生切換 alias。先指定目標環境的 `LIFF_ID`，缺少時 dry run 會提早結束。
+在 repo 根目錄執行本機計畫，檢查四張 PNG（2500 × 1000）、熱區、功能 payload 與原生切換 alias。新版更多頁的「開發中」區塊沒有互動熱區；Rich Menu dry run 不需要 `LIFF_ID`。
 
 ```sh
 uv run python -m scripts.rich_menu
@@ -67,7 +67,7 @@ uv run python -m scripts.rich_menu
 
 繁中使用既有 `menu-main`、`menu-more`，英文使用 `menu-main-en`、`menu-more-en`。每個 alias 對應 `data/richmenu/<alias>.png`。切換成功保持靜默；失敗時聊天室提供可讀提示。功能 postback 以 `v=1&a=transport.open&lang=en` 等格式呼叫同一個 dispatcher。語言跟隨該次按鈕操作，未綁定帳號也可使用，按鈕不會變更使用者目前的 Rich Menu。
 
-上線時先發布支援現行 Rich Menu 入口的 webhook 與 LIFF 前端，再設定該 LINE 頻道的 `LINE_CHANNEL_ACCESS_TOKEN` 與 `LIFF_ID`，指定全新的 journal 檔名。腳本只接受純檔名，並將檔案限制在 repo 的 `.rich-menu/` 目錄。以下兩個指令分別用於套用及必要時回滾：
+上線時先發布支援現行 Rich Menu 入口的 webhook，再設定該 LINE 頻道的 `LINE_CHANNEL_ACCESS_TOKEN` 並指定全新的 journal 檔名。腳本只接受純檔名，並將檔案限制在 repo 的 `.rich-menu/` 目錄。以下兩個指令分別用於套用及必要時回滾：
 
 ```sh
 uv run python -m scripts.rich_menu --apply staging-menu.json

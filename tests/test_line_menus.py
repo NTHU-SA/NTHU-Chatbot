@@ -2,7 +2,6 @@ import json
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -49,7 +48,6 @@ async def test_english_library_pagination_and_cache(monkeypatch):
 
 @pytest.fixture
 def menu_config(monkeypatch, tmp_path):
-    monkeypatch.setattr(rich_menu, "LIFF_ID", "test-liff")
     monkeypatch.setattr(rich_menu, "JOURNAL_DIRECTORY", tmp_path)
     monkeypatch.setattr(
         rich_menu,
@@ -71,12 +69,37 @@ def test_all_rich_menu_aliases_and_matching_slots(menu_config):
                 for slot, lang, other in ((e, "en", "zh"), (c, "zh", "en")):
                     target = rich_menu.alias(("main", "more", page)[i], other if i == 2 else lang)
                     assert slot.action.rich_menu_alias_id == target
-            elif c.action.type == "postback":
-                assert replace(decode(c.action.data), lang="en") == decode(e.action.data)
             else:
-                assert e.action.type == c.action.type == "uri"
-                assert parse_qs(urlsplit(e.action.uri).query) == {"lang": ["en"]}
-                assert parse_qs(urlsplit(c.action.uri).query) == {"lang": ["zh"]}
+                assert c.action.type == e.action.type == "postback"
+                assert replace(decode(c.action.data), lang="en") == decode(e.action.data)
+
+
+@pytest.mark.parametrize("page", ["main", "more"])
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_rich_menu_layout_matches_updated_assets(page, lang, menu_config):
+    areas = rich_menu.menu(page, lang)["richmenu_content"].areas
+    content_bounds = {
+        "main": [
+            (0, 200, 800, 800),
+            (800, 200, 850, 400),
+            (1650, 200, 850, 400),
+            (800, 600, 850, 400),
+            (1650, 600, 850, 400),
+        ],
+        "more": [(0, 200, 900, 400), (0, 600, 900, 400)],
+    }
+    assert [(a.bounds.x, a.bounds.width) for a in areas[:3]] == [
+        (0, 1250),
+        (1250, 1050),
+        (2300, 200),
+    ]
+    assert all(a.bounds.y == 0 and a.bounds.height == 200 for a in areas[:3])
+    assert [
+        (a.bounds.x, a.bounds.y, a.bounds.width, a.bounds.height) for a in areas[3:]
+    ] == content_bounds[page]
+    if page == "more":
+        assert len(areas) == 5
+        assert not any(a.bounds.x >= 900 for a in areas[3:])
 
 
 def test_migration_uploads_before_alias_cutover_and_can_restore(tmp_path, menu_config):
@@ -205,11 +228,8 @@ def test_journal_path_rejects_paths_outside_journal_directory(menu_config, journ
         rich_menu.journal_path(journal)
 
 
-def test_missing_liff_id_fails_dry_run_before_assets(monkeypatch):
-    monkeypatch.setattr(rich_menu, "LIFF_ID", "")
-    monkeypatch.setattr(rich_menu, "rich_menu_list", [None])
-    with pytest.raises(ValueError, match="LIFF_ID"):
-        rich_menu.validate()
+def test_rich_menu_dry_run_does_not_require_liff_id(menu_config):
+    rich_menu.validate()
 
 
 @pytest.mark.parametrize(
