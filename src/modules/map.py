@@ -13,7 +13,7 @@ from linebot.v3.messaging import (
 from src.app.handlers.command_handler import command_handler
 from src.app.handlers.postbacks import button_action
 from src.core.config import parse_cors_origins
-from src.core.locale import ui
+from src.core.locale import current_locale, ui
 from src.utils import nthuapi
 
 CAMPUS_MAP_IMAGE_URLS = (
@@ -49,6 +49,10 @@ def campus_map_messages() -> list[ImageMessage]:
     ]
 
 
+def _location_name(location: dict) -> str:
+    return ui(location["name"], location.get("name_en") or location["name"])
+
+
 @command_handler.add_default_menu()
 async def list_quick_reply(event):
     messages = campus_map_messages()
@@ -74,17 +78,18 @@ async def list_quick_reply(event):
         ]
     quick_replies = []
     for location in map_data:
-        name = location["name"]
-        label = ui(name, location.get("name_en") or name)
+        if current_locale.get() == "en" and not location.get("name_en"):
+            continue
+        name = _location_name(location)
         quick_replies.append(
-            QuickReplyItem(action=button_action("map.location", label[:20], query=name))
+            QuickReplyItem(action=button_action("map.location", name[:20], query=name))
         )
     if len(quick_replies) > 10:
         quick_replies = random.sample(quick_replies, 10)
     return messages + [
         TextMessage(
             text=intro,
-            quick_reply=QuickReply(items=quick_replies),
+            quick_reply=QuickReply(items=quick_replies) if quick_replies else None,
         )
     ]
 
@@ -104,15 +109,17 @@ async def handle_location_command(event):
                 quick_reply=QuickReply(items=[back]),
             )
         ]
-    exact_matches = [location for location in map_data if location["name"] == query]
+    exact_matches = [
+        location for location in map_data if query in (location["name"], location.get("name_en"))
+    ]
     messages = []
     for location in (exact_matches or map_data)[:5]:
         map_url = f"https://maps.google.com/?q={location['latitude']},{location['longitude']}"
-        name = ui(location["name"], location.get("name_en") or location["name"])
+        name = _location_name(location)
         messages.append(
             LocationMessage(
                 title=name[:100],
-                address=location["name"][:100],
+                address=name[:100],
                 latitude=float(location["latitude"]),
                 longitude=float(location["longitude"]),
                 quickReply=QuickReply(
