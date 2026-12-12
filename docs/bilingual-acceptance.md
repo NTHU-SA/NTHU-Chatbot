@@ -12,7 +12,7 @@
 | 交通 → 豪泰 2011、YouBike | `transport.coach(direction)`、`transport.bike` | 豪泰左右滑動查看兩個方向，更新沿用當次語言和首張方向，返回 `transport.open`。YouBike 固定顯示四站。檢查無車、停運、過期與零值。 | 公車與自行車資料來源的站名及時間，已知站點使用既有英文顯示名。 |
 | 常用 → 校園公佈欄 | `info.open` → `info.jobs`、`info.arts` | 結果與空結果有 `info.open` 返回 | 公告板及文章標題、日期、原文 URI。有英文標題欄位時優先顯示。 |
 | 常用 → 校務資訊 | `affair.open` → 課程、助學、社團、南大服務的 URI | 可從 LINE 常用再次開啟，四個原生連結標籤跟隨語言 | 外部網站內容及網站自己的語言選擇。 |
-| 常用 → 校園地圖 | `map.open` → `map.location(query)` → 原生位置訊息與地圖 URI | 圖卡與查無地點可用 `map.open` 返回。新版 query 可含空白、Unicode、等號及標點。 | 英文名稱有值時用於顯示，位置地址、查詢名稱及座標使用原始資料。 |
+| 常用 → 校園地圖 | `map.open` → `map.location(query)` → 原生位置訊息與地圖 URI | `map.open` 傳送兩張官方校園地圖並提供學務處 3D 校園導覽；圖卡與查無地點可用 `map.open` 返回。新版 query 可含空白、Unicode、等號及標點。 | 英文名稱有值時用於顯示，位置地址、查詢名稱及座標使用原始資料；官方圖片內文字沿用來源。 |
 | 常用 → 神奇海螺 | `magic.open` → `magic.story`、`magic.fortune`、`magic.share` | 再聽一則用 `magic.story`，笑話、運勢、分享均可返回 `magic.open`。加好友及分享保留 LINE URI。 | 原生 LINE 分享介面由 LINE 決定語言，邀請文字由 Bot 翻譯。英語笑話沿用笑話庫已收錄的英譯。 |
 | 更多 → 圖書館 | `library.open` → `library.spaces`、`library.news(type,page)` | 空間可更新及返回。RSS 下一頁、首頁、空頁重開皆保留分類與語言。預約保留 URI。 | RSS 標題、連結、圖片及空間區域名稱。有英文欄位或已知館名時顯示英文，發佈日期格式跟隨語言。 |
 | 更多 → 學生餐廳 | `dining.open` → `dining.random`、`dining.directory(page)` → `dining.building(building_name)`、`dining.days` → `dining.weekend(schedule)` | 再推薦、目錄分頁、換天和返回。空資料可回主選單。原生電話及地圖 URI 保留。 | 建築、區域、店名、營業時間、店家備註及照片。英文 display name 不改變建築查詢值或地圖目標。 |
