@@ -217,14 +217,8 @@ async def language_samples(lang):
         await command(
             "transport-city",
             "新竹市公車",
-            "同一路線的兩個方向放在一起。",
+            "全部路線與方向放在大表，路線可開啟新竹通。",
             "@公車/交通市公車 stop=nanda",
-        )
-        await command(
-            "city-routes",
-            "市公車路線選擇",
-            "保留站點和方向。",
-            "@公車/交通市公車 stop=nanda choose=1",
         )
     with patch.object(transport.tdx, "bikes", AsyncMock(return_value=bike_data())):
         await command(

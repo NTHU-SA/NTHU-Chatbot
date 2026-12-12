@@ -1,11 +1,10 @@
 """LINE actions for TDX city buses, Howtai and YouBike."""
 
-import re
 from datetime import datetime
 
 from log import logger
 from src.app.handlers.command_handler import command_handler
-from src.app.handlers.postbacks import CITY_ROUTE, PAGE, action_data
+from src.app.handlers.postbacks import action_data
 from src.application.models.transport import CITY_STOPS, TZ
 from src.core.config import transport_enabled
 from src.core.locale import current_locale, message, ui
@@ -24,9 +23,39 @@ from templates.messages.transport_message import (
 from .arrivals import city_arrivals, coach_stop_rows, route_groups
 
 tdx = TdxClient()
-CITY_SITE = "https://hisatisfy.hccg.gov.tw/ibusWeb/Businfo/rt"
+CITY_SITE = "https://id.hccg.gov.tw/BusStatus"
+CITY_ROUTE_SITE = f"{CITY_SITE}/LiveBusMap"
 COACH_SITE = "https://www.howtai.com.tw/station"
 BIKE_SITE = "https://www.youbike.com.tw/region/hccg/stations/"
+# 路線名稱來自當次 TDX 查詢；新竹通不支援由名稱直接組 URL，所以只維護名稱到 token 的對照。
+CITY_ROUTE_PAGES = {
+    "2": ("D263B78EABF2B7896792BE1B9651B312", "E4ADBFCD7FBD59D1EFD7D487AB2D9CFE"),
+    "2支A": ("97C3A97D146E672CC6152D05C3C65825", "F3F4E7EEF14FCDF4C025F49E0542976C"),
+    "10": ("C0FF58E2E4213E96E0B611D9DBE3D645", "3815BA6DCB8BE86B6420443AA2198230"),
+    "11": ("D65D999A5B1526AF7D3BF3BB432B631D", "02BC09452284903400FD73E07B2BAC2B"),
+    "11甲": ("86BDE8958FC00F4FAC35DD032A36FD28", "0637C690A8628AF9E4437F9C2F50F962"),
+    "12": ("33A4D24067BB7142D0847152DBF5A5BC", "08E583BF83BA2469A319046C3610AC76"),
+    "16": ("4130EF41010D7786499575274A6074B8", "8928E21490FECAD3005B23A244CE2964"),
+    "20": ("A21F1A3111B701051B7AAB02446E188F", "2048414654294F67FFCEB3BD00C07A36"),
+    "20支A": ("14FD1DEECA5741D765F92AD1E67ECCAF",),
+    "23": ("9B923BC887183E6180F21CE7F0B0F8FA", "EAB659352DAD09123A2EC49866834352"),
+    "23支A": ("20391AC4641258165E291630AB87EE3B", "A108F726ACBBA68221B1B872E9A94665"),
+    "27": ("C757180D0A97BAA59C96DC148BA8528C",),
+    "31": ("1BF800A1316059A90DA66019355728ED",),
+    "50A": ("2C6B1E907C767E37CC44725DD13DCB43",),
+    "51A": ("14181065679F26A094B45FBD9A8AD250",),
+    "52": ("B2A2BECDB12298DB0D8A4D0D4EE5BCFB",),
+    "52支A": ("B4908D2E17AD54F3925CF5CCC41FA924",),
+    "53": ("B477E5E05992A0ACC505186511B6BF53",),
+    "71A": ("F1A7A5A7B01AD991962CA029D9BAA59D",),
+    "72": ("C370F7F45B5AF3D6EE07438AC22401D8", "7AB7C30D21DCBE372F0E2BE789131F2C"),
+    "73": ("3D4D083D7BD1B4D91B093FDD8D7B3BEB", "01C834CF1D69BB189C42C0E4726DEFEC"),
+    "81": ("FA0F0489331C8403B0D8A334C9D86B2E", "0FB2B1CDB069E05B7CB6B729E44A393B"),
+    "83": ("C0CA137216D31EB99577F67C616C1C00", "9E435E5DE982F98EABC8C8FE98AEC102"),
+    "83A": ("6A750B42032B2AEC987084E5CA5A3A7F", "507959224FCF2F028BB5E646DF28B6BB"),
+    "83B": ("9519479AAB22DD3B4FFFB52614DC7088", "FF7401D5B86BEDD38CF5A2B834531CB5"),
+    "182": ("4BBEC1A479D60567BB60F8CAAE0715DC", "8357DE4849B3B6CC65039008C2432ABD"),
+}
 
 # (TDX 站名, 中文顯示, 英文顯示)。各站都在清華大學，校名移到卡片標題，
 # 每一列只留分得出彼此的那幾個字。
@@ -50,35 +79,12 @@ def unavailable():
     return ui("暫時無法取得資料，請稍後重試。", "Data is unavailable. Please try again later.")
 
 
-def route_picker(data, title, stop, direction, raw_page):
-    view = "transport.city"
-    names = {(r.get("RouteName") or {}).get("Zh_tw") or "" for r in data}
-    numbers = sorted(name for name in names if re.fullmatch(CITY_ROUTE, name))
-    # Keep well-known routes selectable even when the live feed is empty.
-    numbers = numbers or list({"north": ("83",), "nthu": ("1", "2")}.get(stop, ("83", "72", "73")))
-    page = int(raw_page) if re.fullmatch(PAGE, raw_page) else 1
-    choices = [action_data(view, ui("所有路線", "All routes"), stop=stop, direction=direction)]
-    choices.extend(
-        action_data(view, n, stop=stop, direction=direction, route=n)
-        for n in numbers[(page - 1) * 8 : page * 8]
-    )
-    if len(numbers) > page * 8 and page < 9999:
-        choices.append(
-            action_data(
-                view,
-                message("nav.next_page"),
-                stop=stop,
-                direction=direction,
-                choose="1",
-                page=page + 1,
-            )
-        )
-    return transport_card(
-        title,
-        choices=choices,
-        actions=[back(view, stop=stop, direction=direction)],
-        recommend_first=True,
-    )
+def city_route_page(route: str, direction: int | None) -> str:
+    tokens = CITY_ROUTE_PAGES.get(route)
+    if not tokens:
+        return CITY_SITE
+    token = tokens[0] if len(tokens) == 1 or direction != 1 else tokens[1]
+    return f"{CITY_ROUTE_SITE}/{token}"
 
 
 @command_handler.add_command("交通市公車")
@@ -100,53 +106,31 @@ async def city_view(event):
         )
     names, en = CITY_STOPS[stop]
     title = ui(names[0], en)
-    direction = event.params.get("direction", "all")
-    route = event.params.get("route") or None
-    if direction not in {"0", "1", "all"} or (route and not re.fullmatch(CITY_ROUTE, route)):
-        return transport_card(
-            title,
-            note=ui("路線或方向有誤。", "Invalid route or direction."),
-            actions=[back(view)],
-        )
-    params = dict(stop=stop, route=route, direction=direction)
     controls = [
-        refresh(view, **params),
-        action_data(
-            view,
-            ui("切換方向", "Switch direction"),
-            **(params | {"direction": {"all": "0", "0": "1", "1": "all"}[direction]}),
-        ),
-        action_data(
-            view,
-            ui("選擇路線", "Choose route"),
-            stop=stop,
-            direction=direction,
-            choose="1",
-        ),
+        refresh(view, stop=stop),
         tracker,
         back(view),
     ]
-    choosing = event.params.get("choose") == "1"
     try:
-        data = await tdx.bus_arrivals("city", "" if choosing else route or "", names)
+        data = await tdx.bus_arrivals("city", "", names)
     except TransportUnavailable:
         logger.info("Transport query=city outcome=unavailable")
-        if not choosing:
-            return comparison(title, [], note=unavailable(), actions=controls)
-        data = []
-    data = [row for row in data if direction == "all" or row.get("Direction") == int(direction)]
-    if choosing:
-        return route_picker(data, title, stop, direction, event.params.get("page", "1"))
+        return comparison(title, [], note=unavailable(), actions=controls)
     views = city_arrivals(data, lang, datetime.now(TZ))
-    shown = views[:8]
-    note = (
-        "" if shown else ui("此站與方向暫無即時資料。", "No live data for this stop and direction.")
-    )
-    if len(views) > 8:
-        note = ui("選擇路線可查看更多班次", "Choose a route for more arrivals.")
+    note = "" if views else ui("此站暫無即時資料。", "No live data is available for this stop.")
+    route_links = {
+        (view["title"], view["heading"]): city_route_page(view["route_id"], view["direction"])
+        for view in views
+    }
     logger.info("Transport query=city outcome={}", "ok" if views else "empty")
-    cards = grouped_arrivals(title, route_groups(shown), note=note, actions=controls)
-    return tdx_reply(cards, message("result.city", stop=title), (v["result_stamp"] for v in shown))
+    cards = grouped_arrivals(
+        title,
+        route_groups(views),
+        note=note,
+        actions=controls,
+        route_links=route_links,
+    )
+    return tdx_reply(cards, message("result.city", stop=title), (v["result_stamp"] for v in views))
 
 
 @command_handler.add_command("交通客運")

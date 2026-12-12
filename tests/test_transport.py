@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from src.app.handlers.command_handler import command_handler
-from src.app.handlers.postbacks import DecodedPostback, decode
+from src.app.handlers.postbacks import encode
 from src.infrastructure.transport.tdx import TdxClient, TransportUnavailable, next_bus_time
 from src.modules.bus import bus, transport
 from src.modules.bus.arrivals import bus_view, route_groups
@@ -61,19 +61,18 @@ async def test_menu_registers_normal_command_and_preserves_language(monkeypatch)
     assert "currently unavailable" in content
 
 
-async def test_city_stop_route_direction_and_current_status(monkeypatch):
+async def test_city_table_uses_queried_routes_and_links_both_directions(monkeypatch):
     fresh = datetime.now(UTC).isoformat()
     tdx = AsyncMock()
     monkeypatch.setattr(transport, "tdx", tdx)
     tdx.bus_arrivals.return_value = [
-        {"RouteName": {"Zh_tw": "83"}, "Direction": 0, "StopStatus": 1, "UpdateTime": fresh},
-        {"RouteName": {"Zh_tw": "83"}, "Direction": 1, "StopStatus": 3, "UpdateTime": fresh},
+        {"RouteName": {"Zh_tw": "83A"}, "Direction": 0, "StopStatus": 1, "UpdateTime": fresh},
+        {"RouteName": {"Zh_tw": "83A"}, "Direction": 1, "StopStatus": 3, "UpdateTime": fresh},
     ]
-    message, content = await command("@公車/交通市公車 lang=en stop=nanda route=83 direction=1")
+    message, content = await command("@公車/交通市公車 lang=en stop=nanda")
+    assert "Not departed" in content
     assert "Last bus has passed" in content
-    assert "Not departed" not in content
-    assert "Switch direction" in content
-    refresh, switch, *_ = [
+    refresh, official, _ = [
         parse_qs(item["action"].get("data", "")) for item in message["quickReply"]["items"]
     ]
     assert refresh == {
@@ -81,17 +80,18 @@ async def test_city_stop_route_direction_and_current_status(monkeypatch):
         "a": ["transport.city"],
         "lang": ["en"],
         "stop": ["nanda"],
-        "route": ["83"],
-        "direction": ["1"],
     }
-    assert switch == refresh | {"direction": ["all"]}
+    assert official == {}
     card = message["contents"]
     assert card["header"]["contents"][0]["text"] == "Nanda Campus"
     body = card["body"]["contents"]
-    assert body[0]["text"] == "83"  # 路線是小標
-    assert [cell["text"] for cell in body[1]["contents"]] == ["Inbound", "Last bus has passed"]
+    assert body[0]["text"] == "83A"  # 路線是小標
+    assert body[0]["action"]["uri"].endswith("6A750B42032B2AEC987084E5CA5A3A7F")
+    assert [cell["text"] for cell in body[1]["contents"]] == ["Outbound", "Not departed"]
+    assert body[1]["action"]["uri"].endswith("6A750B42032B2AEC987084E5CA5A3A7F")
+    assert body[2]["action"]["uri"].endswith("507959224FCF2F028BB5E646DF28B6BB")
     assert "footer" not in card
-    tdx.bus_arrivals.assert_awaited_once_with("city", "83", ("清大南大校區",))
+    tdx.bus_arrivals.assert_awaited_once_with("city", "", ("清大南大校區",))
 
 
 @pytest.mark.parametrize(
@@ -149,14 +149,14 @@ async def test_tdx_routes_share_bus_card_language_and_controls(monkeypatch):
             ]
         ),
     )
-    message, content = await command("@公車/交通市公車 lang=en stop=nanda route=83")
+    message, content = await command("@公車/交通市公車 lang=en stop=nanda")
     assert content.count("83") >= 2
     card = message["contents"]
     assert groups_of(card) == [("83", [["Outbound", "2 min"]])]
-    assert [item["action"]["label"] for item in message["quickReply"]["items"]][:3] == [
+    assert [item["action"]["label"] for item in message["quickReply"]["items"]] == [
         "Refresh",
-        "Switch direction",
-        "Choose route",
+        "Official tracker",
+        "Back",
     ]
     assert all(len(item["action"]["label"]) <= 20 for item in message["quickReply"]["items"])
 
@@ -424,7 +424,7 @@ async def test_coach_metadata_only_feed_is_logged_empty(monkeypatch):
     info.assert_any_call("Transport query=coach outcome={}", "empty")
 
 
-async def test_city_compares_next_arrivals_and_links_to_remaining_routes(monkeypatch):
+async def test_city_compares_and_links_every_arrival(monkeypatch):
     now = datetime.now(UTC).isoformat()
 
     def arrival(number, seconds):
@@ -441,16 +441,22 @@ async def test_city_compares_next_arrivals_and_links_to_remaining_routes(monkeyp
     monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=rows))
     card, _ = await command("@公車/交通市公車 lang=en stop=nthu")
     groups = groups_of(card["contents"])
-    # 八班車、八個不同路線，所以八組各一列。
-    assert sum(len(arrivals) for _, arrivals in groups) == 8
+    # 大表顯示全部 10 條路線，不再透過路線選單看剩餘班次。
+    assert sum(len(arrivals) for _, arrivals in groups) == 10
     assert groups[0] == ("10", [["To Science Park", "Arriving"]])
     assert groups[1][0] == "1"
-    picker = card["quickReply"]["items"][2]["action"]["data"]
-    choices, _ = await command(decode(picker))
-    next_page = choices["contents"]["body"]["contents"][-1]["action"]
-    assert next_page["label"] == "Next page"
-    remaining, _ = await command(decode(next_page["data"]))
-    assert "9" in [b["action"]["label"] for b in remaining["contents"]["body"]["contents"]]
+    route_headings = [
+        item
+        for item in card["contents"]["body"]["contents"]
+        if item["type"] == "text" and item.get("weight") == "bold"
+    ]
+    assert all(item["action"]["type"] == "uri" for item in route_headings)
+    arrival_rows = [
+        item
+        for item in card["contents"]["body"]["contents"]
+        if item["type"] == "box" and "action" in item
+    ]
+    assert len(arrival_rows) == 10
 
 
 async def test_shuttle_entry_starts_with_directions_and_carries_ancillary_links():
@@ -467,22 +473,10 @@ async def test_shuttle_entry_starts_with_directions_and_carries_ancillary_links(
     assert actions[-1]["data"] == "v=1&a=transport.open&lang=en"
 
 
-async def test_city_route_picker_filters_direction_before_listing_routes(monkeypatch):
-    data = [
-        {"Direction": 0, "RouteName": {"Zh_tw": "83"}},
-        {"Direction": 1, "RouteName": {"Zh_tw": "181"}},
-    ]
-    arrivals = AsyncMock(return_value=data)
-    monkeypatch.setattr(transport.tdx, "bus_arrivals", arrivals)
-    monkeypatch.setenv("TRANSPORT_ENABLED", "true")
-    payload = DecodedPostback(
-        "transport.city", "en", {"stop": "north", "direction": "0", "route": "83", "choose": "1"}
-    )
-    (message,) = await command_handler.process_message(payload, None)
-    buttons = [item.action for item in message.contents.body.contents if item.type == "button"]
-    assert [item.label for item in buttons] == ["All routes", "83"]
-    assert decode(buttons[-1].data).params == {"stop": "north", "direction": "0", "route": "83"}
-    arrivals.assert_awaited_once_with("city", "", transport.CITY_STOPS["north"][0])
+@pytest.mark.parametrize("parameter", ["direction", "route", "choose", "page"])
+def test_city_rejects_removed_selection_params(parameter):
+    with pytest.raises(ValueError):
+        encode("transport.city", "zh", stop="north", **{parameter: "1"})
 
 
 async def test_an_outage_is_stated_once_not_once_per_station(monkeypatch):
@@ -527,20 +521,10 @@ async def test_parallel_stop_choices_are_all_weighted_the_same():
 
 
 async def test_a_real_default_still_gets_the_solid_button():
-    """「今日接下來班次」和「所有路線」確實是預設，強調它們是對的。"""
+    """「今日接下來班次」確實是預設，強調它是對的。"""
     timetable, content = await command("@公車/校巴班表")
     assert "校巴班表" in content or "Shuttle" in content
     assert _styles(timetable)[0] != _styles(timetable)[1]
-
-
-async def test_route_picker_only_emphasises_all_routes(monkeypatch):
-    monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=[]))
-    picker, content = await command("@公車/交通市公車 lang=en stop=nthu choose=1")
-    assert "All routes" in content
-    styles = _styles(picker)
-    assert len(styles) >= 3
-    assert styles[0] != styles[1]
-    assert len(set(styles[1:])) == 1
 
 
 async def test_both_coach_directions_arrive_as_two_swipeable_cards(monkeypatch):
@@ -631,9 +615,11 @@ async def test_back_looks_the_same_on_every_transport_card():
 async def test_the_official_site_is_not_the_main_action():
     """實心按鈕會把人推出 LINE —— 這張卡的主要動作是選一個站。"""
     stops, content = await command("@公車/交通市公車")
-    labels = [item["action"]["label"] for item in stops["contents"]["footer"]["contents"]]
+    footer = stops["contents"]["footer"]["contents"]
+    labels = [item["action"]["label"] for item in footer]
     assert labels == ["官方動態", "返回"]
-    assert "hccg.gov.tw" in content
+    assert footer[0]["action"]["uri"] == "https://id.hccg.gov.tw/BusStatus"
+    assert "https://id.hccg.gov.tw/BusStatus" in content
     assert all(style == "link" for style in _footer_styles(stops))
 
 

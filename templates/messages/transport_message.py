@@ -66,7 +66,7 @@ def _table_card(title, rows, *, note="", heading="", columns=(), widths=(3, 2)) 
     return result_card(title, contents, subtitle=heading, table=True)
 
 
-def grouped_arrivals(title, groups, *, actions, note=""):
+def grouped_arrivals(title, groups, *, actions, note="", route_links=None):
     """一個路線一組：號碼當小標，它的各個方向縮排在底下。
 
     同一號公車的兩個方向本來只靠「第二列不寫號碼」表示同一組，但每一列都有
@@ -74,17 +74,33 @@ def grouped_arrivals(title, groups, *, actions, note=""):
     分隔線只出現在路線之間，眼睛一眼就知道哪幾行是同一班車。
     """
     contents = []
+    route_links = route_links or {}
     for index, (route, arrivals) in enumerate(groups):
         if index:
             contents.append({"type": "separator", "color": FLEX_THEME["colors"]["line"]})
-        contents.append(
-            text(
-                route, weight="bold", margin=FLEX_THEME["spacing"]["item_gap"] if index else "none"
-            )
+        route_url = next(
+            (
+                route_links[(route, destination)]
+                for destination, _ in arrivals
+                if (route, destination) in route_links
+            ),
+            None,
         )
+        heading = text(
+            route,
+            weight="bold",
+            margin=FLEX_THEME["spacing"]["item_gap"] if index else "none",
+            color="brand" if route_url else "text",
+        )
+        if route_url:
+            heading["action"] = website(route, route_url)
+            heading["decoration"] = "underline"
+        contents.append(heading)
         for destination, value in arrivals:
             row = table_row((destination, value), (5, 3))
             row["paddingStart"] = FLEX_THEME["spacing"]["inset"]
+            if url := route_links.get((route, destination)):
+                row["action"] = website(route, url)
             contents.append(row)
     if note:
         contents.append(text(note, size="caption", color="muted"))
