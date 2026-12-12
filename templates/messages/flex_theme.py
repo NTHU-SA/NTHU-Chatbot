@@ -21,7 +21,6 @@ FLEX_THEME: FlexTheme = {
         "surface": "#FFFFFF",
         "tint": "#EAE6F4",
         "menu": "#F4F2F9",
-        "external": "#E7EEFA",
         "selected": "#E1DDE8",
         "brand": "#7362A2",
         "text": "#252333",
@@ -116,7 +115,7 @@ def button(action: dict, *, primary: bool = False) -> dict:
     """讓整列可點，標籤使用可換行的文字，不受原生按鈕的固定字級和高度限制。"""
     external = action.get("uri", "").startswith("https://")
     label = action["label"] + (" ↗" if external else "")
-    fill = "brand" if primary else "external" if external else "surface"
+    fill = "brand" if primary else "surface"
     return {
         "type": "box",
         "layout": "vertical",
