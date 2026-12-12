@@ -3,7 +3,12 @@ from unittest.mock import patch
 
 import pytest
 
-from src.core.config import DEFAULT_MCP_TOOLS, Settings, parse_cors_origins
+from src.core.config import (
+    DEFAULT_CHUMEI_MCP_TOOLS,
+    DEFAULT_MCP_TOOLS,
+    Settings,
+    parse_cors_origins,
+)
 
 BASE = {
     "LINE_CHANNEL_SECRET": "test-secret",
@@ -44,6 +49,9 @@ def test_memory_store_defaults():
     assert "get_bus_schedule" in settings.mcp_allowed_tools
     assert "get_next_buses" not in settings.mcp_allowed_tools
     assert "get_bus_stops" not in settings.mcp_allowed_tools
+    assert settings.chumei_mcp_enabled
+    assert settings.chumei_mcp_server_url == "https://chumei.observe.tw/mcp"
+    assert settings.chumei_mcp_allowed_tools == DEFAULT_CHUMEI_MCP_TOOLS
     assert settings.daily_message_limit == 100
     assert settings.max_output_tokens == 2000
     assert settings.max_output_chars == 8000
@@ -59,6 +67,9 @@ def test_parsing_of_optional_values():
             "OPENAI_USE_RESPONSES_API": "True",
             "OPENAI_BASE_URL": "https://example.test/v1",
             "MCP_ALLOWED_TOOLS": " get_bus_schedule, search_campus ,",
+            "CHUMEI_MCP_ALLOWED_TOOLS": " search_events, get_event ,",
+            "CHUMEI_MCP_SERVER_URL": "https://events.example.test/mcp",
+            "CHUMEI_MCP_ENABLED": "false",
             "DAILY_MESSAGE_LIMIT": "5",
             "MCP_TIMEOUT_SECONDS": "12.5",
             "MAX_OUTPUT_TOKENS": "3000",
@@ -69,6 +80,9 @@ def test_parsing_of_optional_values():
     assert settings.openai_use_responses_api
     assert settings.openai_base_url == "https://example.test/v1"
     assert settings.mcp_allowed_tools == ("get_bus_schedule", "search_campus")
+    assert not settings.chumei_mcp_enabled
+    assert settings.chumei_mcp_server_url == "https://events.example.test/mcp"
+    assert settings.chumei_mcp_allowed_tools == ("search_events", "get_event")
     assert settings.daily_message_limit == 5
     assert settings.mcp_timeout_seconds == 12.5
     assert settings.max_output_tokens == 3000

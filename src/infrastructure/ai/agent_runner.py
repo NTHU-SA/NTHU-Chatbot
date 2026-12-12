@@ -1,5 +1,5 @@
 """
-以 OpenAI Agents SDK 搭配 NTHU Data MCP server 執行的 LLM agent。
+以 OpenAI Agents SDK 搭配 NTHU Data 與竹梅 MCP server 執行的 LLM agent。
 
 `AgentRunner.stream()` 把 SDK 的事件流轉成一組與傳輸無關的事件，
 由 chat route 轉成 SSE 送到 LIFF 頁面：
@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
@@ -75,8 +76,22 @@ MCP_CACHE_TTL = {
     "get_energy_usage": 300,
     "search_campus": 3600,
     "search_courses": 3600,
+    "get_site_info": 3600,
+    "search_events": 300,
+    "get_event": 3600,
+    "search_orgs": 3600,
+    "get_org": 3600,
+    "get_subscribe_urls": 3600,
 }
 MCP_CACHE_MAX_ENTRIES = 256
+CHUMEI_TOOL_TITLES = {
+    "get_site_info": "查看竹梅活動觀測站資訊",
+    "search_events": "搜尋清交校園活動",
+    "get_event": "查看活動詳細資訊",
+    "search_orgs": "搜尋社團與主辦單位",
+    "get_org": "查看主辦單位資訊",
+    "get_subscribe_urls": "取得活動訂閱網址",
+}
 
 
 class BoundedMCPServer(MCPServerStreamableHttp):
@@ -188,13 +203,15 @@ def _instructions(ctx, agent) -> str:
     context = ctx.context if isinstance(getattr(ctx, "context", None), ChatContext) else None
     web_search = any(getattr(tool, "name", "") == WEB_SEARCH for tool in agent.tools)
     visit_webpage = any(getattr(tool, "name", "") == VISIT_WEBPAGE for tool in agent.tools)
+    chumei = any(getattr(server, "name", "") == "chumei" for server in agent.mcp_servers)
     if context is None:
-        return build_instructions(web_search=web_search, visit_webpage=visit_webpage)
+        return build_instructions(web_search=web_search, visit_webpage=visit_webpage, chumei=chumei)
     return build_instructions(
         profile=context.profile,
         onboarding=context.onboarding,
         web_search=web_search,
         visit_webpage=visit_webpage,
+        chumei=chumei,
     )
 
 
@@ -246,9 +263,12 @@ class AgentRunner:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
         self._connected = False
+        self._connected_mcps: set[str] = set()
+        self._mcp_lock = asyncio.Lock()
         self._tool_titles: dict[str, str] = {
             WEB_SEARCH: WEB_SEARCH_TITLE,
             VISIT_WEBPAGE: VISIT_WEBPAGE_TITLE,
+            **CHUMEI_TOOL_TITLES,
         }
 
         # 一個共用的 client；官方 OpenAI 或任何 OpenAI 相容端點都可用。
@@ -285,6 +305,25 @@ class AgentRunner:
             failure_error_function=_tool_error_message,
             max_retry_attempts=1,
         )
+        self._chumei_mcp = BoundedMCPServer(
+            name="chumei",
+            max_output_chars=settings.max_tool_output_chars,
+            params={
+                "url": settings.chumei_mcp_server_url,
+                "timeout": settings.mcp_timeout_seconds,
+                "sse_read_timeout": settings.mcp_timeout_seconds * 2,
+            },
+            cache_tools_list=True,
+            client_session_timeout_seconds=settings.mcp_timeout_seconds,
+            tool_filter=create_static_tool_filter(
+                allowed_tool_names=list(settings.chumei_mcp_allowed_tools)
+            ),
+            failure_error_function=_tool_error_message,
+            max_retry_attempts=1,
+        )
+        self._mcp_servers = [("nthu-data", self._mcp)]
+        if settings.chumei_mcp_enabled:
+            self._mcp_servers.append(("chumei", self._chumei_mcp))
         # 思考摘要只有 reasoning 模型走 Responses API 才支援；其他情況不帶參數以免被端點拒絕。
         # parallel_tool_calls：彼此獨立的查詢在同一步一起發出，SDK 會並行執行
         model_settings = ModelSettings(
@@ -318,15 +357,15 @@ class AgentRunner:
             model=model,
             model_settings=model_settings,
             tools=tools,
-            mcp_servers=[self._mcp],
+            mcp_servers=[server for _, server in self._mcp_servers],
         )
 
     # -- lifecycle --
     async def start(self) -> None:
         """
-        連線 MCP server。
+        連線 MCP servers。
 
-        失敗只記錄不拋出，避免校園 API 掛掉時整個服務（含 webhook 指令）起不來；
+        失敗只記錄不拋出，避免任一校園資料服務掛掉時整個服務（含 webhook 指令）起不來；
         之後每次 `stream()` 會再嘗試連線。
         """
         try:
@@ -338,22 +377,56 @@ class AgentRunner:
         if not self._connected:
             return
         self._connected = False
-        try:
-            await self._mcp.cleanup()
-        except Exception:
-            logger.opt(exception=True).debug("MCP cleanup raised")
+        self._connected_mcps.clear()
+        for name, server in self._mcp_servers:
+            try:
+                await server.cleanup()
+            except Exception:
+                logger.debug("MCP cleanup failed: {}", name)
 
     async def _ensure_connected(self) -> None:
-        if self._connected:
-            return
-        await self._mcp.connect()
-        tools = await self._mcp.list_tools()
-        for tool in tools:
-            title = tool.title or (tool.annotations.title if tool.annotations else None)
-            if title:
-                self._tool_titles[tool.name] = title
-        self._connected = True
-        logger.info("MCP connected: {} tools available", len(tools))
+        configured_names = {name for name, _ in self._mcp_servers}
+        async with self._mcp_lock:
+            if configured_names <= self._connected_mcps:
+                self._connected = True
+                return
+
+            async def connect_one(name: str, server: BoundedMCPServer):
+                await server.connect()
+                tools = await server.list_tools()
+                for tool in tools:
+                    title = tool.title or (tool.annotations.title if tool.annotations else None)
+                    if title:
+                        self._tool_titles[tool.name] = title
+                return name, len(tools)
+
+            pending = [
+                (name, server)
+                for name, server in self._mcp_servers
+                if name not in self._connected_mcps
+            ]
+            results = await asyncio.gather(
+                *(connect_one(name, server) for name, server in pending),
+                return_exceptions=True,
+            )
+            for (name, server), result in zip(pending, results, strict=True):
+                if isinstance(result, BaseException):
+                    logger.error("MCP connect failed ({}): {}", name, type(result).__name__)
+                    try:
+                        await server.cleanup()
+                    except Exception:
+                        logger.debug("MCP cleanup after connect failure failed: {}", name)
+                    continue
+                connected_name, tool_count = result
+                self._connected_mcps.add(connected_name)
+                logger.info("MCP connected ({}): {} tools available", connected_name, tool_count)
+
+            self._connected = bool(self._connected_mcps)
+            self._agent.mcp_servers = [
+                server for name, server in self._mcp_servers if name in self._connected_mcps
+            ]
+            if not self._connected:
+                raise ConnectionError("No MCP server available")
 
     # -- chat --
     async def stream(

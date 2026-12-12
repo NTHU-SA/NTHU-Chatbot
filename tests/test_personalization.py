@@ -199,6 +199,7 @@ def item(name, **kw):
 async def test_personal_tool_becomes_memory_event_not_a_tool_card():
     runner = AgentRunner(make_settings())
     runner._connected = True
+    runner._connected_mcps = {name for name, _ in runner._mcp_servers}
     events = [
         item(
             "tool_called",

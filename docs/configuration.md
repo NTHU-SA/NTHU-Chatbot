@@ -17,7 +17,7 @@ Firestore 不用金鑰檔：Cloud Run 用執行期服務帳號的 ADC，
 | Auth0 | `AUTH0_DOMAIN`、`AUTH0_AUDIENCE`、`AUTH0_CLIENT_ID`（唯一的登入方式；三個都填才啟用，否則 `/api` 一律 401）；前端另用環境設定檔的 `AUTH0_LINE_CONNECTION`（LIFF 裡直接帶到 Auth0 的 LINE 連線）。Action、環境隔離與 Dashboard 設定見 [Auth0](../infra/README.md#auth0nthusa-id-登入) |
 | 前端 | `CORS_ALLOWED_ORIGINS`（逗號分隔；只接受 https 網域，本機可用 `http://localhost:<port>`） |
 | LLM | `OPENAI_MODEL`、`OPENAI_BASE_URL`（選填，任何 OpenAI 相容端點）、`OPENAI_USE_RESPONSES_API`、`REASONING_SUMMARY`、`MAX_OUTPUT_TOKENS`、`MAX_OUTPUT_CHARS` |
-| MCP | `MCP_SERVER_URL`、`MCP_ALLOWED_TOOLS`（逗號分隔）、`MCP_TIMEOUT_SECONDS` |
+| MCP | `MCP_SERVER_URL`、`MCP_ALLOWED_TOOLS`（NTHU Data）、`CHUMEI_MCP_ENABLED`、`CHUMEI_MCP_SERVER_URL`、`CHUMEI_MCP_ALLOWED_TOOLS`（竹梅活動）、共用 `MCP_TIMEOUT_SECONDS` |
 | 校園 REST API | `API_ENDPOINT`（聊天室內的 `@` 指令模組使用，預設 `https://api.nthusa.tw`） |
 | 工具與搜尋 | `MAX_TOOL_CALLS_PER_MESSAGE`、`WEB_SEARCH_ENABLED`、`WEB_SEARCH_MODEL`、`WEB_SEARCH_DOMAINS`、`MAX_WEB_SEARCHES_PER_MESSAGE` |
 | 隱私權 | 政策版本寫在 `src/core/privacy.py`（不是環境變數；改版時連同 `frontend/privacy.html` 一起改） |
@@ -42,6 +42,18 @@ Firestore 不用金鑰檔：Cloud Run 用執行期服務帳號的 ADC，
 
 `visit_webpage` 沒有獨立的啟用或網域環境變數；不要以搜尋設定放寬其範圍。
 內容格式、逾時、下載與解析上限見[網頁內文讀取](architecture.md#網頁內文讀取)。
+
+## 校園活動 MCP
+
+AI 對話預設同時連線 NTHU Data 與竹梅活動觀測站。兩個服務獨立啟動與降級：
+任一服務暫時無法連線時，另一服務仍可用；所有 MCP 呼叫都共用 `MAX_TOOL_CALLS_PER_MESSAGE`、
+`MAX_TOOL_OUTPUT_CHARS` 與個人化寫入防護。
+
+竹梅 MCP 提供 `search_events`、`get_event`、`search_orgs`、`get_org`、
+`get_subscribe_urls` 與 `get_site_info`，預設端點為
+`https://chumei.observe.tw/mcp`。活動查詢預設只回未來活動，查詢過去活動必須明確指定。
+可用 `CHUMEI_MCP_ENABLED=false` 關閉；網址與工具白名單可分別以
+`CHUMEI_MCP_SERVER_URL`、`CHUMEI_MCP_ALLOWED_TOOLS` 覆寫。
 
 ## LINE Developers 設定
 

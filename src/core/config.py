@@ -25,6 +25,15 @@ DEFAULT_MCP_TOOLS = (
     "get_energy_usage",
 )
 
+DEFAULT_CHUMEI_MCP_TOOLS = (
+    "get_site_info",
+    "search_events",
+    "get_event",
+    "search_orgs",
+    "get_org",
+    "get_subscribe_urls",
+)
+
 CHAT_STORES = ("firestore", "memory")
 
 # 只接受 https 網域（本機開發可用 http://localhost / 127.0.0.1），不接受萬用字元、路徑或結尾斜線
@@ -156,6 +165,9 @@ class Settings:
     mcp_server_url: str = "https://api.nthusa.tw/mcp"
     mcp_allowed_tools: tuple[str, ...] = DEFAULT_MCP_TOOLS
     mcp_timeout_seconds: float = 30.0
+    chumei_mcp_enabled: bool = True
+    chumei_mcp_server_url: str = "https://chumei.observe.tw/mcp"
+    chumei_mcp_allowed_tools: tuple[str, ...] = DEFAULT_CHUMEI_MCP_TOOLS
     # Auth0（唯一的登入方式，LIFF 內也是）。三個都設定才啟用，否則 /api 一律 401
     auth0_domain: str | None = None
     auth0_audience: str | None = None
@@ -230,6 +242,12 @@ class Settings:
             mcp_server_url=os.getenv("MCP_SERVER_URL") or "https://api.nthusa.tw/mcp",
             mcp_allowed_tools=_csv(os.getenv("MCP_ALLOWED_TOOLS"), DEFAULT_MCP_TOOLS),
             mcp_timeout_seconds=_float("MCP_TIMEOUT_SECONDS", 30.0),
+            chumei_mcp_enabled=_bool(os.getenv("CHUMEI_MCP_ENABLED"), True),
+            chumei_mcp_server_url=os.getenv("CHUMEI_MCP_SERVER_URL")
+            or "https://chumei.observe.tw/mcp",
+            chumei_mcp_allowed_tools=_csv(
+                os.getenv("CHUMEI_MCP_ALLOWED_TOOLS"), DEFAULT_CHUMEI_MCP_TOOLS
+            ),
             auth0_domain=auth0_domain,
             auth0_audience=auth0_audience,
             auth0_client_id=auth0_client_id,

@@ -16,7 +16,7 @@
 | --- | --- |
 | 後端 | FastAPI on Cloud Run（LINE webhook、對話 API、SSE 串流） |
 | 前端 | 原生 JS ES modules on Firebase Hosting，無建置工具 |
-| AI | OpenAI Agents SDK + NTHU Data MCP（8 個唯讀校園工具）、清大公開 HTTPS 網頁內文讀取；可選擇開啟限定校園網域的網路搜尋 |
+| AI | OpenAI Agents SDK + NTHU Data MCP（8 個唯讀校園工具）+ 竹梅活動 MCP（清交校園活動與主辦單位）、清大公開 HTTPS 網頁內文讀取；可選擇開啟限定校園網域的網路搜尋 |
 | 資料 | Firestore Native mode，由後端服務帳號存取，瀏覽器不直接連線 |
 
 ## 快速開始
