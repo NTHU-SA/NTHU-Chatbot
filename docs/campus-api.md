@@ -33,6 +33,11 @@ AI 公車工具 `get_bus_schedule` 取代 `get_next_buses` 與 `get_bus_stops`�
 若部署環境有自訂 `MCP_ALLOWED_TOOLS`，需同步替換舊工具名稱，
 或移除此變數以使用新版預設清單。
 
+AI 對話也會連接竹梅活動觀測站（預設 `https://chumei.observe.tw/mcp`），
+提供清大與陽明交大公開活動、社團／主辦單位與 iCalendar / RSS 訂閱網址。
+此服務使用獨立的 `CHUMEI_MCP_ALLOWED_TOOLS` 白名單，不影響 NTHU Data 工具。
+活動欄位來自公開公告與社群貼文，時間與地點仍以主辦單位原始公告為準。
+
 ## 交通資訊整合
 
 啟用交通功能後，Rich Menu 的 `transport.open`、文字指令 `@公車` 與 `@transport` 都會開啟交通選單。關閉時，`@公車` 和

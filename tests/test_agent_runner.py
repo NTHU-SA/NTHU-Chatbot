@@ -40,6 +40,7 @@ def fake_run(events, final_output="answer"):
 def make_runner(**overrides) -> AgentRunner:
     runner = AgentRunner(make_settings(**overrides))
     runner._connected = True  # 不連真的 MCP
+    runner._connected_mcps = {name for name, _ in runner._mcp_servers}
     return runner
 
 
@@ -102,7 +103,7 @@ async def test_tool_calls_are_paired_and_persisted():
     ],
 )
 async def test_mcp_tool_titles_are_forwarded_and_persisted(title, annotation_title, expected):
-    runner = AgentRunner(make_settings())
+    runner = AgentRunner(make_settings(chumei_mcp_enabled=False))
     tool = Tool(
         name="get_bus_schedule",
         title=title,
@@ -119,6 +120,71 @@ async def test_mcp_tool_titles_are_forwarded_and_persisted(title, annotation_tit
     assert out[1].data["title"] == expected
     saved = ToolCall.model_validate(out[-1].data["tool_calls"][0])
     assert saved.title == expected
+
+
+async def test_multiple_mcp_servers_retry_failures_after_cooldown():
+    runner = AgentRunner(make_settings())
+    nthu_tool = Tool(name="search_campus", inputSchema={"type": "object"})
+    chumei_tool = Tool(name="search_events", inputSchema={"type": "object"})
+    with (
+        patch.object(agent_runner.time, "monotonic", return_value=100.0),
+        patch.object(runner._mcp, "connect", AsyncMock()),
+        patch.object(runner._mcp, "list_tools", AsyncMock(return_value=[nthu_tool])),
+        patch.object(
+            runner._chumei_mcp,
+            "connect",
+            AsyncMock(side_effect=TimeoutError),
+        ),
+        patch.object(runner._chumei_mcp, "cleanup", AsyncMock()),
+    ):
+        await runner._ensure_connected()
+
+    assert runner._connected
+    assert runner._connected_mcps == {"nthu-data"}
+    assert runner._agent.mcp_servers == [runner._mcp]
+
+    retry_connect = AsyncMock()
+    with (
+        patch.object(
+            agent_runner.time,
+            "monotonic",
+            return_value=100.0 + agent_runner.MCP_CONNECT_RETRY_COOLDOWN_SECONDS - 0.1,
+        ),
+        patch.object(runner._chumei_mcp, "connect", retry_connect),
+    ):
+        await runner._ensure_connected()
+
+    retry_connect.assert_not_awaited()
+    assert runner._connected_mcps == {"nthu-data"}
+
+    with (
+        patch.object(
+            agent_runner.time,
+            "monotonic",
+            return_value=100.0 + agent_runner.MCP_CONNECT_RETRY_COOLDOWN_SECONDS,
+        ),
+        patch.object(runner._chumei_mcp, "connect", retry_connect),
+        patch.object(
+            runner._chumei_mcp,
+            "list_tools",
+            AsyncMock(return_value=[chumei_tool]),
+        ),
+    ):
+        await runner._ensure_connected()
+
+    retry_connect.assert_awaited_once_with()
+    assert runner._connected_mcps == {"nthu-data", "chumei"}
+    assert runner._agent.mcp_servers == [runner._mcp, runner._chumei_mcp]
+
+
+def test_chumei_tools_are_registered_when_enabled():
+    runner = make_runner()
+    assert {server.name for server in runner._agent.mcp_servers} == {"nthu-data", "chumei"}
+    disabled = make_runner(chumei_mcp_enabled=False)
+    assert [server.name for server in disabled._agent.mcp_servers] == ["nthu-data"]
+    assert "竹梅活動觀測站" in agent_runner._instructions(
+        SimpleNamespace(context=None), runner._agent
+    )
 
 
 async def test_nthu_web_search_has_a_display_title():

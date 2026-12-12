@@ -62,6 +62,13 @@ async def test_cacheable_results_are_reused_and_isolated(server, run_state):
     assert len(calls) == 2
 
 
+async def test_chumei_event_results_are_briefly_cached(server, run_state):
+    mcp, calls = server
+    await mcp.call_tool("search_events", {"query": "音樂", "limit": 5})
+    await mcp.call_tool("search_events", {"limit": 5, "query": "音樂"})
+    assert len(calls) == 1
+
+
 async def test_live_bus_data_is_never_cached(server, run_state):
     mcp, calls = server
     await mcp.call_tool("get_bus_schedule", {"stop": "綜二館", "day": "current", "details": True})
