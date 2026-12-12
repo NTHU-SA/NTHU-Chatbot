@@ -13,7 +13,7 @@ def nthumods_url(path: str, lang: str, **params: str) -> str:
 
 
 def external_action(label: str, path: str, lang: str, **params: str) -> dict:
-    return {"type": "uri", "label": label, "uri": nthumods_url(path, lang, **params)}
+    return {"type": "uri", "label": label[:20], "uri": nthumods_url(path, lang, **params)}
 
 
 def deeplink_reply(

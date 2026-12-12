@@ -73,6 +73,7 @@ def test_nthumods_deeplinks_follow_the_current_locale():
         current_locale.reset(token)
 
     assert laundry_actions[0].label == "All dorms"
+    assert all(len(action.label) <= 20 for action in laundry_actions + sports_actions)
     assert all(
         action.uri.startswith("https://nthumods.com/en/")
         for action in laundry_actions + sports_actions
