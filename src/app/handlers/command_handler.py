@@ -28,6 +28,8 @@ from src.modules.menu_translations import MENU_PROMPTS, MENUS, MODULES
 from templates.messages.flex_theme import carousel_message, menu_card, theme_signature
 from templates.messages.result_message import result_reply
 
+MenuAction = Action | Callable[[], Action]
+
 
 @dataclass
 class MenuInfo:
@@ -35,7 +37,7 @@ class MenuInfo:
 
     title: str
     description: str
-    actions: list[Action]
+    actions: list[MenuAction]
     image_url: str | None = None
     key: str | None = None
 
@@ -166,7 +168,7 @@ class CommandHandler:
         name: str | list[str],
         title: str,
         description: str,
-        actions: list[Action],
+        actions: list[MenuAction],
         image_url: str | None = None,
         *,
         menu_key: str | None = None,
@@ -261,7 +263,8 @@ class CommandHandler:
         translation = MENUS.get(info.key) if current_locale.get() == "en" else None
         title, description, label = translation or (info.title, info.description, None)
         actions = []
-        for action in info.actions:
+        for action_spec in info.actions:
+            action = action_spec() if callable(action_spec) else action_spec
             if action.type == "postback":
                 spec = decode(action.data)
                 actions.append(

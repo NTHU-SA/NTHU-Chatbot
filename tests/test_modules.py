@@ -93,6 +93,37 @@ async def test_nthumods_commands_are_independent_registered_entries():
         assert messages[1].contents.type == "carousel"
 
 
+async def test_campus_menus_link_to_localized_external_services():
+    for lang, directory_url in (
+        ("zh", "https://nthumods.com/zh/directory"),
+        ("en", "https://nthumods.com/en/directory"),
+    ):
+        token = current_locale.set(lang)
+        try:
+            info = await command_handler.auto_generate_default_menu("info")
+            affair = await command_handler.auto_generate_default_menu("affair")
+        finally:
+            current_locale.reset(token)
+
+        info_actions = [item.action for item in info[0].contents.body.contents]
+        affair_actions = [item.action for item in affair[0].contents.body.contents]
+        assert any(
+            getattr(action, "uri", None) == "https://chumei.observe.tw/" for action in info_actions
+        )
+        assert any(getattr(action, "uri", None) == directory_url for action in affair_actions)
+        if lang == "zh":
+            event_action = next(
+                action
+                for action in info_actions
+                if getattr(action, "uri", None) == "https://chumei.observe.tw/"
+            )
+            directory_action = next(
+                action for action in affair_actions if getattr(action, "uri", None) == directory_url
+            )
+            assert event_action.label == "竹梅活動觀測站"
+            assert directory_action.label == "校園通訊錄"
+
+
 # -- bus --
 async def test_bus_stop_picker_uses_canonical_endpoint_without_mutating_cached_data():
     stops = [

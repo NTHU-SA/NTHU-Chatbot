@@ -9,6 +9,7 @@ from src.application.models.transport import CITY_STOPS, TZ
 from src.core.config import transport_enabled
 from src.core.locale import current_locale, message, ui
 from src.infrastructure.transport.tdx import TdxClient, TransportUnavailable, source_time
+from templates.messages.nthumods_message import nthumods_url
 from templates.messages.result_message import tdx_reply
 from templates.messages.transport_message import (
     availability_message,
@@ -209,6 +210,7 @@ async def bike_view(event):
     actions = [
         refresh("transport.bike"),
         website(ui("站點地圖", "Station map"), BIKE_SITE),
+        website("NTHUMods YouBike", nthumods_url("youbike", lang)),
         back(),
     ]
     try:
