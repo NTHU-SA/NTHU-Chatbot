@@ -1,5 +1,6 @@
 import copy
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -299,12 +300,48 @@ async def test_map_missing_location_query_does_not_call_api():
     assert messages[0].type == "text"
 
 
-async def test_map_picker_uses_canonical_locations_endpoint():
+async def test_map_picker_uses_canonical_locations_endpoint(monkeypatch):
+    monkeypatch.delenv("CORS_ALLOWED_ORIGINS", raising=False)
     locations = [{"name": "Main Library", "latitude": "24.79", "longitude": "120.99"}]
     with fake_api(campus_map, locations) as get:
         messages = await campus_map.list_quick_reply(command())
     get.assert_awaited_once_with("/locations")
-    assert messages[0].quick_reply.items[0].action.label == "Main Library"
+    assert [message.type for message in messages] == ["image", "image", "text"]
+    assert [message.original_content_url for message in messages[:2]] == list(
+        campus_map.CAMPUS_MAP_IMAGE_URLS
+    )
+    assert [message.preview_image_url for message in messages[:2]] == [
+        f"{campus_map.DEFAULT_CAMPUS_MAP_PREVIEW_ORIGIN}/{path}"
+        for path in campus_map.CAMPUS_MAP_PREVIEW_PATHS
+    ]
+    assert "3D 校園地圖" in messages[2].text
+    assert campus_map.CAMPUS_3D_MAP_URL in messages[2].text
+    assert "你也可以輸入你想前往的地點，讓本汪幫你查！" in messages[2].text
+    assert messages[2].quick_reply.items[0].action.label == "Main Library"
+
+
+async def test_map_picker_keeps_images_when_locations_are_unavailable():
+    with fake_api(campus_map, []):
+        messages = await campus_map.list_quick_reply(command())
+    assert [message.type for message in messages] == ["image", "image", "text"]
+    assert "目前沒有地點資料" in messages[2].text
+    assert campus_map.CAMPUS_3D_MAP_URL in messages[2].text
+
+
+def test_map_picker_previews_are_small_and_follow_the_deployment_origin(monkeypatch):
+    frontend = Path(__file__).resolve().parents[1] / "frontend"
+    for path in campus_map.CAMPUS_MAP_PREVIEW_PATHS:
+        assert (frontend / path).stat().st_size <= 1_000_000
+
+    monkeypatch.setenv(
+        "CORS_ALLOWED_ORIGINS",
+        "http://localhost:5500, https://nthusa-chatbot-staging.web.app",
+    )
+    messages = campus_map.campus_map_messages()
+    assert all(
+        message.preview_image_url.startswith("https://nthusa-chatbot-staging.web.app/")
+        for message in messages
+    )
 
 
 async def test_map_exact_matches_still_take_priority_over_fuzzy_results():
