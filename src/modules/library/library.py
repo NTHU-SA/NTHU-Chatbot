@@ -128,14 +128,14 @@ async def lib_news_message(rss, page_num):
     if len(data or []) <= page_num * 10 or page_num >= 9999:
         title = ui("要回到第一頁嗎？", "Return to the first page?")
         description = ui(
-            f"你目前在第 {page_num} 頁，但沒有更多頁數了，要回到第一頁嗎？",
+            f"第 {page_num} 頁，已經到底囉！",
             f"Page {page_num} is the last page.",
         )
         page_action = action_data("library.news", ui("回到第一頁", "First page"), type=rss, page=1)
     else:
         title = ui("要查看下一頁嗎？", "Read the next page?")
         description = ui(
-            f"你目前在第 {page_num} 頁，要查看下一頁嗎？", f"You are on page {page_num}."
+            f"目前在第 {page_num} 頁，後面還有消息喔！", f"You are on page {page_num}."
         )
         page_action = action_data(
             "library.news", ui("查看下一頁", "Next page"), type=rss, page=page_num + 1
@@ -183,8 +183,6 @@ def libxmltemplate(data, page_num=1):
         thumbnail_image_url = urllib.parse.quote(image_url, safe=":/?&=%") if image_url else None
         title = ui(item.get("title"), item.get("title_en") or item.get("title"))
         title = title or ui("圖書館消息", "Library news")
-        if len(title) > 40:
-            title = title[:37] + "..."
         published_date = convert_datetime_string(item.get("pubDate"))
         col = CarouselColumn(
             thumbnail_image_url=thumbnail_image_url,

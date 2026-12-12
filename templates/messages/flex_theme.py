@@ -19,34 +19,34 @@ FLEX_THEME: FlexTheme = {
     "colors": {
         "background": "#F5F5F5",
         "surface": "#FFFFFF",
-        "tint": "#E1DDE8",
+        "tint": "#EAE6F4",
+        "menu": "#F4F2F9",
+        "external": "#E7EEFA",
         "selected": "#E1DDE8",
         "brand": "#7362A2",
-        "text": "#000000",
-        "muted": "#2D2D2D",
+        "text": "#252333",
+        "muted": "#595568",
         "line": "#E1DDE8",
         # 收費提醒的警示色：紅線的紅會在藍線卡上被誤讀成路線色。字色在底色上對比 ≥ 4.5
         "warning": "#A35600",
         "warning_tint": "#FDF0E2",
     },
-    # 七個語意名稱、五個尺寸：有兩對刻意同值，不是漏改。
-    # body 與 caption 都是 sm —— 附註靠顏色（muted）和位置分層，不靠字級。
-    #   聊天泡泡裡再小一級就是 13px，對整句話來說太小。
-    # section 與 value 都是 md —— 一個是小標、一個是數字，大小相同但角色不同，
-    #   分開命名是為了日後能各自調整。
     "typography": {
         "body": "sm",
         "caption": "sm",
         "badge": "xs",
-        "title": "lg",
+        "title": "md",
+        "button": "sm",
         "section": "md",
         "value": "md",
         "arrival": "xxl",
     },
     "spacing": {
-        "header": "14px",
-        "body": "16px",
-        "footer": "12px",
+        "header": "12px",
+        "body": "12px",
+        "footer": "10px",
+        "button": "12px",
+        "button_gap": "5px",
         "inset": "12px",
         "row": "10px",
         # 表格列的上下留白。沒有它，文字會直接貼著分隔線。
@@ -57,15 +57,11 @@ FLEX_THEME: FlexTheme = {
         "section_gap": "10px",
         "item_gap": "8px",
     },
-    "radii": {"inset": "16px", "row": "12px", "badge": "12px"},
+    "radii": {"button": "9px", "inset": "16px", "row": "12px", "badge": "12px"},
     "components": {
         "bubble_size": "mega",
         "notice_size": "kilo",
         "border_width": "1px",
-        # LINE 的 sm 是 40px，低於 iOS 的 44pt 與 Android 的 48dp 觸控下限；md 是 52px。
-        "button_height": "md",
-        "primary_button_style": "primary",
-        "secondary_button_style": "link",
         "hero_aspect_ratio": "20:13",
     },
     "routes": {
@@ -117,13 +113,19 @@ def inset(contents: list[dict], **options) -> dict:
 
 
 def button(action: dict, *, primary: bool = False) -> dict:
+    """讓整列可點，標籤使用可換行的文字，不受原生按鈕的固定字級和高度限制。"""
+    external = action.get("uri", "").startswith("https://")
+    label = action["label"] + (" ↗" if external else "")
+    fill = "brand" if primary else "external" if external else "surface"
     return {
-        "type": "button",
-        "style": FLEX_THEME["components"][
-            "primary_button_style" if primary else "secondary_button_style"
+        "type": "box",
+        "layout": "vertical",
+        "paddingAll": FLEX_THEME["spacing"]["button"],
+        "cornerRadius": FLEX_THEME["radii"]["button"],
+        "backgroundColor": FLEX_THEME["colors"][fill],
+        "contents": [
+            text(label, size="button", color="surface" if primary else "text", align="center")
         ],
-        "color": FLEX_THEME["colors"]["brand"],
-        "height": FLEX_THEME["components"]["button_height"],
         "action": action,
     }
 
@@ -162,13 +164,35 @@ def bubble(
             "type": "box",
             "layout": "vertical",
             "paddingAll": FLEX_THEME["spacing"]["footer"],
-            "spacing": FLEX_THEME["spacing"]["item_gap"],
+            "spacing": FLEX_THEME["spacing"]["button_gap"],
             "contents": [
                 button(action, primary=emphasize_first_action and index == 0)
                 for index, action in enumerate(actions)
             ],
         }
     return result
+
+
+def menu_card(
+    title: str,
+    actions: list[dict],
+    *,
+    subtitle: str = "",
+    primary: bool = True,
+    footer: list[dict] | None = None,
+) -> dict:
+    card = bubble(
+        title,
+        [button(a, primary=primary and i == 0) for i, a in enumerate(actions)],
+        footer,
+        emphasize_first_action=False,
+    )
+    card["styles"]["body"]["backgroundColor"] = FLEX_THEME["colors"]["menu"]
+    card["body"]["spacing"] = FLEX_THEME["spacing"]["button_gap"]
+    if subtitle:
+        card["header"]["spacing"] = FLEX_THEME["spacing"]["subtitle_gap"]
+        card["header"]["contents"].append(text(subtitle, size="caption", color="muted"))
+    return card
 
 
 def table_row(cells, widths, *, heading=False) -> dict:
@@ -226,11 +250,17 @@ def carousel_message(
         raise ValueError("A Flex carousel requires 1 to 12 cards")
     cards = []
     for column in columns:
+        # Flex 沒有舊 Carousel Template 的 40 字標題限制。只為異常長的來源保留上限。
+        title = column.title or alt_text
+        if len(title) > 180:
+            title = title[:140] + "…" + title[-39:]
         card = bubble(
-            column.title or alt_text,
+            title,
             [text(column.text)],
             [action.to_dict() for action in column.actions],
         )
+        if len(title) > 28:
+            card["header"]["contents"][0]["size"] = FLEX_THEME["typography"]["body"]
         if column.thumbnail_image_url:
             card["hero"] = {
                 "type": "image",

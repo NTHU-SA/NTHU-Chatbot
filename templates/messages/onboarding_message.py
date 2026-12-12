@@ -8,7 +8,7 @@
 from linebot.v3.messaging import FlexContainer, FlexMessage, TextMessage
 
 from src.app.handlers.postbacks import action_data
-from src.core.locale import current_locale, message
+from src.core.locale import choice_text, current_locale, message
 
 from .flex_theme import FLEX_THEME, bubble, button, text
 
@@ -42,7 +42,11 @@ def task_postback(done: set[str], task) -> dict:
         f"{icon} {button}",
         n=module,
         done=encode_done(done) or None,
-        display_text=button,
+        display_text=choice_text(
+            {"bus": "transport.shuttle", "library": "library.spaces", "dining": "dining.open"}[
+                module
+            ]
+        ),
     )
 
 
@@ -82,12 +86,26 @@ def welcome_messages(display_name: str | None) -> list:
     """先用雙語自我介紹，兩個語言按鈕都留在聊天室，方便重新選擇。"""
     title = "選擇語言 · Language"
     choices = [
-        button(action_data("onboarding.start", label, lang=lang, display_text=label))
+        button(
+            action_data(
+                "onboarding.start",
+                label,
+                lang=lang,
+                display_text=choice_text("onboarding.start", lang),
+            )
+        )
         for lang, label in (("zh", "繁體中文"), ("en", "English"))
     ]
     card = bubble(
         title,
-        [{"type": "box", "layout": "horizontal", "contents": choices}],
+        [
+            {
+                "type": "box",
+                "layout": "horizontal",
+                "spacing": FLEX_THEME["spacing"]["button_gap"],
+                "contents": choices,
+            }
+        ],
     )
     return [
         TextMessage(text=welcome_text(display_name)),

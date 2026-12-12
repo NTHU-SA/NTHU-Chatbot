@@ -34,7 +34,7 @@ class Element {
   select() { this.selected = true; }
 }
 
-function setup(clipboard, previewContents = contents) {
+function setup(clipboard, previewContents = contents, userText = "") {
   const gallery = new Element("div");
   const fields = { gallery, "sample-picker": new Element("select"), "action-detail": new Element("p") };
   fields.inspector = new Element("dialog");
@@ -52,7 +52,7 @@ function setup(clipboard, previewContents = contents) {
     },
     window: {
       FLEX_PREVIEW: [{
-        id: "sample", lang: "zh", title: "Sample", description: "Example",
+        id: "sample", lang: "zh", title: "Sample", description: "Example", userText,
         messages: [{ type: "text", text: "本汪幫你找到了！" }, { type: "flex", altText: "Sample", contents: previewContents }],
       }],
       addEventListener() {},
@@ -155,4 +155,31 @@ test("onboarding buttons preview the next sample in the chosen language", () => 
     assert.equal(fields["locale-picker"].value, "en");
     assert.equal(fields["sample-picker"].value, expected);
   }
+});
+
+test("menu rows keep their visible labels and show the user's question before the reply", () => {
+  const action = {
+    type: "postback", label: "查看工讀資訊", data: "v=1&a=info.jobs&lang=zh",
+    displayText: "最近校內哪裡在徵人呀？",
+  };
+  const { fields } = setup(undefined, {
+    type: "bubble",
+    body: {
+      type: "box", layout: "vertical",
+      contents: [{
+        type: "box", layout: "vertical", action,
+        contents: [{ type: "text", text: action.label, wrap: true, size: "sm" }],
+      }],
+    },
+  }, "校園最近有什麼新鮮事？");
+  const [question, intro, card] = fields.gallery.children[0].children[2].children;
+  assert.equal(question.textContent, "校園最近有什麼新鮮事？");
+  assert.equal(intro.children[0].textContent, "本汪幫你找到了！");
+  const row = card.children[0].children[0].children[0].children[0];
+  assert.equal(row.tag, "button");
+  assert.equal(row.children[0].textContent, action.label);
+  row.events.click();
+  assert.ok(fields["action-detail"].textContent.includes(action.displayText));
+  fields["next-sample"].onclick();
+  assert.equal(fields["sample-picker"].value, "jobs");
 });

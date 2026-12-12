@@ -82,7 +82,14 @@ async def list_quick_reply(event):
             continue
         name = _location_name(location)
         quick_replies.append(
-            QuickReplyItem(action=button_action("map.location", name[:20], query=name))
+            QuickReplyItem(
+                action=button_action(
+                    "map.location",
+                    name[:20],
+                    display_text=ui(f"我想去{name}", f"How do I get to {name}?"),
+                    query=name,
+                )
+            )
         )
     if len(quick_replies) > 10:
         quick_replies = random.sample(quick_replies, 10)

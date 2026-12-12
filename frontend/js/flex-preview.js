@@ -21,6 +21,16 @@
     detail.textContent = `${action.label || "動作"} · ${kind}\n${payload}\n${action.displayText || ""}`.trim();
     const params = new URLSearchParams(action.data);
     const target = {
+      "info.open": "menu-info", "info.jobs": "jobs", "info.arts": "arts",
+      "library.open": "menu-library", "library.spaces": "library",
+      "library.news": "news-" + params.get("page"),
+      "transport.open": "transport", "transport.shuttle": "direction",
+      "transport.city": params.has("stop") ? null : "city-stops",
+      "transport.coach": "transport-coach", "transport.bike": "transport-bike",
+      "shuttle.notices": "announcements", "dining.open": "menu-dining",
+      "dining.random": "random", "dining.weekend": "dining-" + params.get("schedule"),
+      "magic.open": "menu-magic", "magic.share": "friends",
+      "menu.open": "menu-menu", "affair.open": "menu-affair",
       "onboarding.open": "welcome",
       "onboarding.start": "quest",
       "onboarding.task": `quest-${params.get("n")}`,
@@ -30,7 +40,7 @@
       locale.value = params.get("lang");
       picker.value = target;
       introOnly.checked = false;
-      refresh();
+      refresh(action.displayText || "");
       inspector.close();
       picker.focus();
       picker.scrollIntoView({ block: "start" });
@@ -53,8 +63,12 @@
   function render(node) {
     let element;
     if (node.type === "box") {
-      element = document.createElement("div");
+      element = document.createElement(node.action ? "button" : "div");
       element.className = "flex-box";
+      if (node.action) {
+        element.type = "button";
+        element.addEventListener("click", () => inspect(node.action));
+      }
       element.style.flexDirection = node.layout === "vertical" ? "column" : "row";
       if (node.alignItems) element.style.alignItems = node.alignItems;
       if (node.justifyContent) element.style.justifyContent = node.justifyContent;
@@ -117,7 +131,7 @@
       element.style.backgroundColor = node.color;
       element.style.color = node.style === "primary" ? "var(--brand-ink)" : "inherit";
     }
-    if (node.action && node.type !== "button") {
+    if (node.action && node.type === "text") {
       const link = document.createElement("button");
       link.type = "button";
       link.className = "flex-button";
@@ -231,6 +245,7 @@
     return;
   }
   const downloads = [];
+  const userBubbles = new Map();
   for (const sample of samples) {
     const key = sample.lang === "en" ? sample.id.replace(/-en$/, "") : sample.id;
     const hasIntro = sample.messages[0].type === "text" && sample.messages[1]?.type === "flex";
@@ -266,6 +281,14 @@
     stage.className = "preview-stage";
     const controls = document.createElement("div");
     controls.className = "preview-controls";
+    if (sample.userText) {
+      const user = document.createElement("p");
+      user.className = "preview-text preview-user";
+      user.dataset.original = sample.userText;
+      user.textContent = sample.userText;
+      userBubbles.set(section, user);
+      stage.append(user);
+    }
     sample.messages.forEach((message) => stage.append(renderMessage(message, controls)));
     if (controls.children.length > 2) {
       let index = 0;
@@ -276,7 +299,7 @@
     section.append(heading, description, stage, controls);
     gallery.append(section);
   }
-  function refresh() {
+  function refresh(incoming) {
     let visible = 0;
     gallery.dataset.mode = introOnly.checked ? "intro" : "full";
     for (const option of picker.children) {
@@ -287,11 +310,18 @@
       section.hidden = section.dataset.lang !== locale.value
         || (introOnly.checked && section.dataset.intro !== "yes")
         || (picker.value !== "all" && section.dataset.key !== picker.value);
-      if (!section.hidden) visible++;
+      if (!section.hidden) {
+        visible++;
+        const user = userBubbles.get(section);
+        if (user) {
+          user.textContent = incoming ?? user.dataset.original;
+          user.hidden = !user.textContent || introOnly.checked;
+        }
+      }
     }
     count.textContent = visible + " 組訊息";
   }
-  for (const control of [picker, locale, introOnly]) control.addEventListener("change", refresh);
+  for (const control of [picker, locale, introOnly]) control.addEventListener("change", () => refresh());
   refresh();
   window.addEventListener("pagehide", (event) => {
     if (!event.persisted) downloads.forEach((url) => URL.revokeObjectURL(url));

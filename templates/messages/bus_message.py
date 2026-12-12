@@ -9,9 +9,9 @@ from datetime import datetime, timedelta
 
 from src.app.handlers.postbacks import action_data
 from src.application.models.transport import CAMPUS_STOPS, TZ
-from src.core.locale import tr
+from src.core.locale import choice_text, tr
 
-from .flex_theme import FLEX_THEME, bubble, button, result_card, table_row, text
+from .flex_theme import FLEX_THEME, bubble, menu_card, result_card, table_row, text
 
 NTHUMODS_URL = "https://nthumods.com/zh/bus"
 
@@ -502,7 +502,7 @@ def bus_reply(
 
 
 def menu_postback(lang, zh, en, key):
-    return action_data(key, tr(lang, zh, en), lang=lang)
+    return action_data(key, tr(lang, zh, en), lang=lang, display_text=choice_text(key, lang))
 
 
 def shuttle_resources(lang):
@@ -533,7 +533,12 @@ def bus_menu_bubble(*, expanded: bool = False, lang: str = "zh") -> dict:
             menu_postback(lang, "查校巴到站", "Shuttle arrivals", "transport.shuttle"),
             *shuttle_resources(lang),
         ]
-    return bubble(title, [button(action, primary=i == 0) for i, action in enumerate(actions)])
+    hint = (
+        tr(lang, "想搭哪一種車？", "How are you getting around?")
+        if expanded
+        else tr(lang, "想查什麼？", "What do you need?")
+    )
+    return menu_card(f"🚌 {title}", actions, subtitle=hint)
 
 
 def direction_title(lang: str = "zh") -> str:

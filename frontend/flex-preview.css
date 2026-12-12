@@ -35,6 +35,9 @@ html:has(.preview-page), .preview-page { height: auto; min-height: 100%; }
 .flex-carousel { display: flex; align-items: flex-start; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-3); scrollbar-color: var(--control-line) transparent; scrollbar-width: thin; }
 .flex-bubble { width: var(--flex-bubble-width, 300px); max-width: 100%; flex: 0 0 var(--flex-bubble-width, 300px); overflow: hidden; border-radius: var(--radius-lg); background: var(--surface); line-height: 1.5; box-shadow: var(--shadow-sm); }
 .flex-box { display: flex; min-width: 0; }
+button.flex-box { cursor: pointer; border: 0; font: inherit; justify-content: center; }
+button.flex-box:hover { filter: brightness(.96); }
+.preview-user { margin-left: auto; margin-bottom: var(--space-2); background: var(--user-bubble); color: var(--user-ink); border-bottom-right-radius: var(--radius-xs); }
 .flex-text { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .flex-button { display: flex; align-items: center; justify-content: center; width: 100%; min-height: var(--flex-button-height, var(--control-size)); padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-sm); font-size: var(--text-md); line-height: 1.4; cursor: pointer; text-align: center; }
 .flex-button[data-style="primary"] { color: var(--brand-ink); }

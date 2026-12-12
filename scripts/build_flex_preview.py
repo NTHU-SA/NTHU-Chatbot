@@ -15,7 +15,7 @@ from linebot.v3.messaging import FlexContainer, FlexMessage  # noqa: E402
 
 from src.app.handlers.command_handler import command_handler  # noqa: E402
 from src.app.handlers.postbacks import decode  # noqa: E402
-from src.core.locale import current_locale, ui  # noqa: E402
+from src.core.locale import choice_text, current_locale, ui  # noqa: E402
 from src.infrastructure.transport.tdx import TransportUnavailable  # noqa: E402
 from src.modules import dining  # noqa: E402
 from src.modules import help as help_module  # noqa: E402
@@ -128,6 +128,31 @@ async def build_samples() -> list[dict]:
 async def language_samples(lang):
     samples = []
 
+    # 模擬上一個選項的 displayText，僅供預覽，不放入 LINE 回覆。
+    incoming = {
+        "quest": "onboarding.start",
+        "quest-bus": "transport.shuttle",
+        "quest-library": "library.spaces",
+        "quest-dining": "dining.open",
+        "jobs": "info.jobs",
+        "arts": "info.arts",
+        "library": "library.spaces",
+        "news-1": "library.news",
+        "random": "dining.random",
+        "direction": "transport.shuttle",
+        "transport": "transport.open",
+        "bus-menu": "transport.open",
+        "announcements": "shuttle.notices",
+        "city-stops": "transport.city",
+        "transport-coach": "transport.coach",
+        "transport-bike": "transport.bike",
+        "friends": "magic.share",
+        **{
+            f"menu-{name}": f"{name}.open"
+            for name in ("info", "library", "affair", "magic", "dining", "menu")
+        },
+    }
+
     def add(key, title, description, messages):
         samples.append(
             {
@@ -136,6 +161,7 @@ async def language_samples(lang):
                 "title": title,
                 "description": description,
                 "messages": [m.to_dict() for m in messages],
+                "userText": choice_text(incoming[key]) if key in incoming else "",
             }
         )
 
@@ -161,7 +187,13 @@ async def language_samples(lang):
             ],
         )
 
-    await notice("jobs", "校內工讀", "校內徵才", "圖書館招募寒假工讀生", "@公佈欄/清華校內工讀")
+    await notice(
+        "jobs",
+        "校內工讀",
+        "校內徵才",
+        "【徵才】國立清華大學圖書館招募寒假工讀生，協助整理館藏與讀者服務（收件至 12 月 20 日）",
+        "@公佈欄/清華校內工讀",
+    )
     schedules = [
         shuttle("main_red", 10),
         shuttle("main_red", 25),
@@ -339,13 +371,15 @@ async def language_samples(lang):
         ("timetable", "校巴班表", "校巴班表"),
         ("city-stops", "市公車站點", "交通市公車"),
     ]:
-        await command(key, title, "選擇下一步時直接顯示卡片。", "@公車/" + path)
+        await command(key, title, "先問需求，再從卡片或快速回覆選擇。", "@公車/" + path)
     for module, prefix in command_handler.module_name_to_prefix.items():
         if (
             command_handler.has_menu_info(module)
             and not command_handler.modules[module].default_menu
         ):
-            await command(f"menu-{module}", f"{prefix}選單", "按鈕只預覽動作。", f"@{prefix}")
+            await command(
+                f"menu-{module}", f"{prefix}選單", "點選按鈕查看聊天室會顯示的訊息。", f"@{prefix}"
+            )
 
     with patch.object(transport.tdx, "bus_arrivals", AsyncMock(side_effect=TransportUnavailable)):
         await command(

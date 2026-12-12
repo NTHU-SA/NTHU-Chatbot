@@ -112,24 +112,16 @@ def _create_restaurant_carousel_column(
         )
     )
 
-    text_parts = {
-        "🗒️": restaurant_info["note"],
-        "\n🕛": restaurant_info["schedule"].get(schedule or _get_today_day_of_week()),
-    }
+    hours = restaurant_info["schedule"].get(schedule or _get_today_day_of_week())
+    note = restaurant_info["note"]
+    text = "🕛 " + (hours or ui("未提供營業時間", "Hours unavailable"))
+    if note:
+        text += "\n🗒️ " + (note if len(note) <= 120 else note[:119] + "…")
 
     area = ui(restaurant_info["area"], restaurant_info.get("area_en") or restaurant_info["area"])
     name = ui(restaurant_info["name"], restaurant_info.get("name_en") or restaurant_info["name"])
-    text = ""
-
-    for key, value in text_parts.items():
-        if not value:
-            value = ui("無", "Unavailable")
-        text += f"{key}：{value}"
-
-    text = text[:55] + "..." if len(text) > 55 else text  # 避免 text 過長
-
     return CarouselColumn(
-        title=f"🍴 {area}/{name}"[:40],
+        title=f"🍴 {area} · {name}",
         text=text,
         thumbnail_image_url=restaurant_info["image"],
         actions=actions,
@@ -165,7 +157,11 @@ async def handle_random_restaurant(event):
         quick_reply=QuickReply(
             items=[
                 QuickReplyItem(
-                    action=button_action("dining.random", ui("🎲 再來一家", "Another suggestion"))
+                    action=button_action(
+                        "dining.random",
+                        ui("🎲 再來一家", "Another suggestion"),
+                        display_text=ui("再幫我挑一家！", "Pick another one!"),
+                    )
                 ),
                 QuickReplyItem(
                     action=button_action("dining.open", ui("🏠 回到主選單", "Back to menu"))
@@ -173,7 +169,10 @@ async def handle_random_restaurant(event):
             ]
         ),
     )
-    return result_reply([restaurant_card], message("result.random"))
+    name = ui(
+        random_restaurant["name"], random_restaurant.get("name_en") or random_restaurant["name"]
+    )
+    return result_reply([restaurant_card], message("result.random", name=name))
 
 
 @command_handler.add_command_with_menu(
@@ -201,7 +200,12 @@ async def handle_building_directory(event):
         label = ui(name, building_info.get("building_en") or name)
         quick_replies.append(
             QuickReplyItem(
-                action=button_action("dining.building", f"🏢 {label}"[:20], building_name=name)
+                action=button_action(
+                    "dining.building",
+                    f"🏢 {label}"[:20],
+                    display_text=ui(f"{label}有什麼好吃的？", f"What can I eat at {label}?"),
+                    building_name=name,
+                )
             )
         )
     for target, label in ((page - 1, "nav.previous_page"), (page + 1, "nav.next_page")):
@@ -224,7 +228,8 @@ async def handle_building_directory(event):
         ]
 
     building_directory_message = TextMessage(
-        text=ui("請選擇建築物", "Choose a building"), quick_reply=QuickReply(items=quick_replies)
+        text=ui("你在哪棟樓附近？本汪幫你找吃的！", "Which building are you near?"),
+        quick_reply=QuickReply(items=quick_replies),
     )
     return [building_directory_message]
 
@@ -279,15 +284,28 @@ def handle_weekend_restaurants_menu(event):
     # 要求使用者選取週六或週日
     quick_replies = [
         QuickReplyItem(
-            action=button_action("dining.weekend", ui("⭐ 週六", "Saturday"), schedule="saturday")
+            action=button_action(
+                "dining.weekend",
+                ui("⭐ 週六", "Saturday"),
+                display_text=ui("我想看週六的！", "Saturday, please!"),
+                schedule="saturday",
+            )
         ),
         QuickReplyItem(
-            action=button_action("dining.weekend", ui("⭐ 週日", "Sunday"), schedule="sunday")
+            action=button_action(
+                "dining.weekend",
+                ui("⭐ 週日", "Sunday"),
+                display_text=ui("我想看週日的！", "Sunday, please!"),
+                schedule="sunday",
+            )
         ),
     ]
     return [
         TextMessage(
-            text=ui("請選擇要查看星期幾", "Choose a day"),
+            text=ui(
+                "週六還是週日？本汪幫你看看哪裡有開！",
+                "Saturday or Sunday? I’ll check what’s open.",
+            ),
             quick_reply=QuickReply(items=quick_replies),
         )
     ]

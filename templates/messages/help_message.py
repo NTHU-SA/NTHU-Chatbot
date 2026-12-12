@@ -1,7 +1,7 @@
 from linebot.v3.messaging import FlexContainer, FlexMessage
 
 from src.app.handlers.postbacks import ENGLISH_COMMANDS, action_data
-from src.core.locale import current_locale, message, ui
+from src.core.locale import choice_text, current_locale, message, ui
 
 from .flex_theme import bubble, inset, text
 from .friend_message import friend_actions
@@ -84,8 +84,12 @@ def help_message(prefixes: list[str], liff_id: str | None = None) -> FlexMessage
     actions.extend(friend_actions())
     actions.extend(
         [
-            action_data("menu.open", message("nav.menu")),
-            action_data("onboarding.open", ui("新手任務", "Getting started")),
+            action_data("menu.open", message("nav.menu"), display_text=choice_text("menu.open")),
+            action_data(
+                "onboarding.open",
+                ui("新手任務", "Getting started"),
+                display_text=choice_text("onboarding.open"),
+            ),
         ]
     )
     card = bubble(ui("清華校園情報員使用說明 ฅ'ω'ฅ", "Campus assistant help"), sections, actions)

@@ -31,19 +31,21 @@ async def test_english_library_pagination_and_cache(monkeypatch):
             ]
         ),
     )
-    en = (await run("v=1&a=library.open&lang=en"))[0]
-    zh = (await run("v=1&a=library.open&lang=zh"))[0]
-    assert en["altText"] == "Library" and zh["altText"] == "圖書館 模組選單"
+    en = (await run("v=1&a=library.open&lang=en"))[-1]
+    zh = (await run("v=1&a=library.open&lang=zh"))[-1]
+    assert en["altText"] == "Library" and zh["altText"] == "圖書館"
     assert "Library spaces" not in str(zh)
-    news = en["contents"]["contents"][1]["footer"]["contents"][0]["action"]
+    news = en["contents"]["body"]["contents"][1]["action"]
+    assert news["displayText"] == "What’s new at the library?"
     first = await run(news["data"])
     assert "校方標題 9" in str(first)
     next_page = first[-1]["contents"]["footer"]["contents"][0]["action"]
-    assert next_page["label"] == "Next page"
+    assert next_page["label"] == "Next page" and "displayText" not in next_page
     last = await run(next_page["data"])
     assert "校方標題 10" in str(last) and "last page" in str(last)
     back = last[-1]["contents"]["footer"]["contents"][1]["action"]
-    assert (await run(back["data"]))[0] == en
+    assert "displayText" not in back
+    assert (await run(back["data"]))[-1] == en
 
 
 @pytest.fixture
@@ -71,6 +73,8 @@ def test_all_rich_menu_aliases_and_matching_slots(menu_config):
                     assert slot.action.rich_menu_alias_id == target
             else:
                 assert c.action.type == e.action.type == "postback"
+                assert c.action.display_text and e.action.display_text
+                assert c.action.display_text != e.action.display_text
                 assert replace(decode(c.action.data), lang="en") == decode(e.action.data)
 
 
@@ -153,7 +157,7 @@ async def test_module_errors_and_magic_loop_keep_english(monkeypatch):
     assert all(not "\u4e00" <= ch <= "\u9fff" for ch in story.text)
     again, back = story.quick_reply.items
     assert decode(again.action.data) == DecodedPostback("magic.story", "en", {})
-    assert (await run(decode(back.action.data)))[0].alt_text == "Magic Conch"
+    assert (await run(decode(back.action.data)))[-1].alt_text == "Magic Conch"
 
 
 @pytest.mark.parametrize("fail_at", ["create", "upload", "switch"])

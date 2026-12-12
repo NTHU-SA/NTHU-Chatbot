@@ -53,7 +53,10 @@ async def test_menu_registers_normal_command_and_preserves_language(monkeypatch)
         "Howtai 2011",
         "YouBike",
     ]
-    assert all("lang=en" in a["data"] and "displayText" not in a for a in actions)
+    assert all(
+        "lang=en" in a["data"] and a["displayText"] != a["label"] and a["displayText"]
+        for a in actions
+    )
     monkeypatch.setenv("TRANSPORT_ENABLED", "false")
     menu, _ = await command("@公車")
     assert menu["altText"] == "校園公車"
@@ -505,9 +508,9 @@ async def test_the_two_number_columns_sit_together_on_the_right(monkeypatch):
 
 def _styles(message: dict) -> list[str]:
     return [
-        item["style"]
+        item["backgroundColor"]
         for item in message["contents"]["body"]["contents"]
-        if item["type"] == "button"
+        if "action" in item
     ]
 
 
@@ -591,25 +594,26 @@ async def test_every_card_wears_the_same_header_colour(monkeypatch):
         cards = container["contents"] if container["type"] == "carousel" else [container]
         for card in cards:
             assert card["header"]["backgroundColor"] == tint, cmd
-            # 只有標題染色：表格卡的內容仍是白底，選單卡維持原本的淺灰。
+            # 只有標題染色：表格卡的內容仍是白底，選單卡維持淡紫底。
             body = card["styles"]["body"]["backgroundColor"]
             assert body == (
-                FLEX_THEME["colors"]["surface"]
-                if cmd in tables
-                else FLEX_THEME["colors"]["background"]
+                FLEX_THEME["colors"]["surface"] if cmd in tables else FLEX_THEME["colors"]["menu"]
             ), cmd
 
 
 def _footer_styles(message: dict) -> list[str]:
-    return [item["style"] for item in message["contents"]["footer"]["contents"]]
+    return [item["backgroundColor"] for item in message["contents"]["footer"]["contents"]]
 
 
 async def test_back_looks_the_same_on_every_transport_card():
     """返回 之前在只有它一顆的卡上是實心，旁邊多一顆就變淺色。"""
     timetable, _ = await command("@公車/校巴班表")
     stops, _ = await command("@公車/交通市公車")
-    assert _footer_styles(timetable) == ["link"]
-    assert _footer_styles(stops) == ["link", "link"]
+    assert _footer_styles(timetable) == [FLEX_THEME["colors"]["surface"]]
+    assert _footer_styles(stops) == [
+        FLEX_THEME["colors"]["external"],
+        FLEX_THEME["colors"]["surface"],
+    ]
 
 
 async def test_the_official_site_is_not_the_main_action():
