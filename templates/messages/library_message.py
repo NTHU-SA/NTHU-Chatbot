@@ -1,7 +1,8 @@
 from src.app.handlers.postbacks import action_data
-from src.core.locale import ui
+from src.core.locale import current_locale, ui
 
 from .flex_theme import FLEX_THEME, bubble, inset, result_card, table_row, text
+from .nthumods_message import external_action
 
 LIBRARY_NAMES = {
     "總館": "Main Library",
@@ -29,6 +30,11 @@ def library_space_bubble(spaces: list[dict]) -> dict:
                 "label": ui("預約空間", "Reserve"),
                 "uri": "https://libsms.lib.nthu.edu.tw/build/",
             },
+            external_action(
+                ui("NTHUMods 即時座位", "NTHUMods seats"),
+                "library",
+                current_locale.get(),
+            ),
         ],
     )
     card["header"]["contents"][0]["action"] = {

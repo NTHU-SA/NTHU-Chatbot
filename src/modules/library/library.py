@@ -35,6 +35,22 @@ env.globals.update(
 LIBRARY_API_ENDPOINT = "/libraries"
 
 
+def library_website_action():
+    return URIAction(
+        label=ui("圖書館官網", "Library website"),
+        uri="https://www.lib.nthu.edu.tw/",
+        altUri=None,
+    )
+
+
+def digital_library_action():
+    return URIAction(
+        label=ui("數位圖書館", "Digital library"),
+        uri="https://elib.lib.nthu.edu.tw/",
+        altUri=None,
+    )
+
+
 @command_handler.add_command_with_menu(
     name="空間狀況",
     menu_key="library.spaces",
@@ -76,6 +92,28 @@ async def lib_space_flex_message(event):
     actions=[button_action("library.news", "圖書館消息", type="news", page="1")],
 )
 def rss_news_menu(event):  # 這個函數只是為了創建菜單，實際消息由 rss 函數處理
+    return None
+
+
+@command_handler.add_command_with_menu(
+    name="圖書館官網",
+    menu_key="library.website",
+    title="圖書館官網",
+    description="前往清華大學圖書館官方網站。",
+    actions=[library_website_action],
+)
+def library_website_menu(event):
+    return None
+
+
+@command_handler.add_command_with_menu(
+    name="數位圖書館",
+    menu_key="library.digital",
+    title="數位圖書館",
+    description="前往圖書館電子資源入口。",
+    actions=[digital_library_action],
+)
+def digital_library_menu(event):
     return None
 
 

@@ -35,6 +35,16 @@ MENUS = {
     ),
     "library.spaces": ("Library spaces", "Check available library spaces.", "View availability"),
     "library.news": ("Library news", "Read the latest library announcements.", "Read news"),
+    "library.website": (
+        "Library website",
+        "Visit the NTHU Library website.",
+        "Library website",
+    ),
+    "library.digital": (
+        "Digital library",
+        "Open the library's electronic resources.",
+        "Digital library",
+    ),
     "dining.random": (
         "Dining suggestion",
         "Get a random restaurant recommendation.",
@@ -72,8 +82,8 @@ MENU_PROMPTS = {
     "info": ("📌", "想找工讀，還是想看展？本汪幫你找！", "Looking for campus jobs or arts events?"),
     "library": (
         "📚",
-        "想找個位子念書，還是看看圖書館的新消息？",
-        "Looking for a study spot or the latest library news?",
+        "想找位子、看消息，還是前往圖書館網站？",
+        "Need a study spot, library news, or online resources?",
     ),
     "dining": (
         "🍜",
