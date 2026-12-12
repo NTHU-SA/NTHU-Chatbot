@@ -19,6 +19,17 @@ def transport_enabled(monkeypatch):
     monkeypatch.setenv("TRANSPORT_ENABLED", "true")
 
 
+def groups_of(card: dict) -> list[tuple[str, list[list[str]]]]:
+    """把「路線小標 + 縮排方向列」讀回 (路線, [[方向, 時間], ...]) 的形狀。"""
+    out = []
+    for item in card["body"]["contents"]:
+        if item["type"] == "text" and item.get("weight") == "bold":
+            out.append((item["text"], []))
+        elif item["type"] == "box" and out:
+            out[-1][1].append([cell["text"] for cell in item["contents"]])
+    return out
+
+
 async def command(text):
     messages = await command_handler.process_message(text, "test")
     assert isinstance(messages, list)
@@ -75,11 +86,9 @@ async def test_city_stop_route_direction_and_current_status(monkeypatch):
     assert switch == refresh | {"direction": ["all"]}
     card = message["contents"]
     assert card["header"]["contents"][0]["text"] == "Nanda Campus"
-    assert [cell["text"] for cell in card["body"]["contents"][0]["contents"]] == [
-        "83",
-        "Inbound",
-        "Last bus has passed",
-    ]
+    body = card["body"]["contents"]
+    assert body[0]["text"] == "83"  # 路線是小標
+    assert [cell["text"] for cell in body[1]["contents"]] == ["Inbound", "Last bus has passed"]
     assert "footer" not in card
     tdx.bus_arrivals.assert_awaited_once_with("city", "83", ("清大南大校區",))
 
@@ -141,11 +150,7 @@ async def test_tdx_routes_share_bus_card_language_and_controls(monkeypatch):
     message, content = await command("@公車/交通市公車 lang=en stop=nanda route=83")
     assert content.count("83") >= 2
     card = message["contents"]
-    assert [cell["text"] for cell in card["body"]["contents"][0]["contents"]] == [
-        "83",
-        "Outbound",
-        "2 min",
-    ]
+    assert groups_of(card) == [("83", [["Outbound", "2 min"]])]
     assert [item["action"]["label"] for item in message["quickReply"]["items"]][:3] == [
         "Refresh",
         "Switch direction",
@@ -373,10 +378,11 @@ async def test_city_compares_next_arrivals_and_links_to_remaining_routes(monkeyp
     rows = [arrival(str(n), n * 60) for n in range(10, 0, -1)] + [arrival("10", 0)]
     monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=rows))
     card, _ = await command("@公車/交通市公車 lang=en stop=nthu")
-    rows = [row for row in card["contents"]["body"]["contents"] if row["type"] == "box"]
-    assert len(rows) == 8
-    assert [c["text"] for c in rows[0]["contents"]] == ["10", "To Science Park", "Arriving"]
-    assert rows[1]["contents"][0]["text"] == "1"
+    groups = groups_of(card["contents"])
+    # 八班車、八個不同路線，所以八組各一列。
+    assert sum(len(arrivals) for _, arrivals in groups) == 8
+    assert groups[0] == ("10", [["To Science Park", "Arriving"]])
+    assert groups[1][0] == "1"
     picker = card["quickReply"]["items"][2]["action"]["data"]
     choices, _ = await command(decode(picker))
     next_page = choices["contents"]["body"]["contents"][-1]["action"]
@@ -585,22 +591,19 @@ async def test_both_directions_of_a_route_sit_together(monkeypatch):
         ),
     )
     card, _ = await command("@公車/交通市公車 stop=nthu")
-    rows = [
-        [cell["text"] for cell in row["contents"]]
-        for row in card["contents"]["body"]["contents"]
-        if row["type"] == "box"
+    # 182 的兩個方向在同一組底下，號碼只出現一次；路線之間仍照最快到的那班排。
+    assert groups_of(card["contents"]) == [
+        ("182", [["往北大橋", "即將到站"], ["往高鐵新竹站", "約 15 分"]]),
+        ("2", [["往火車站", "約 5 分"]]),
     ]
-    assert [row[0] for row in rows] == ["182", " ", "2"]
-    assert [row[1] for row in rows] == ["往北大橋", "往高鐵新竹站", "往火車站"]
-    # 路線之間仍然照最快到的那班排：182 最快 1 分鐘，所以排在 2 前面。
-    assert rows[0][2] != rows[2][2]
 
 
-def test_a_repeated_route_number_is_blanked_only_after_truncation():
-    """看得到的第一列一定帶著號碼；空字串會被 LINE 以 must be non-empty text 退掉。"""
-    views = [
-        {"title": "182", "heading": "往北大橋", "primary": "約 1 分"},
-        {"title": "182", "heading": "往高鐵新竹站", "primary": "末班已過"},
-    ]
-    assert transport.route_rows(views)[1][0] == " "
-    assert transport.route_rows(views[1:])[0][0] == "182"
+def test_consecutive_runs_of_a_route_become_one_group():
+    """分組只看相鄰 —— 排序已經把同路線收在一起，不必再掃全表。"""
+
+    def view(title, heading):
+        return {"title": title, "heading": heading, "primary": "約 1 分"}
+
+    assert transport.route_groups(
+        [view("182", "往北大橋"), view("182", "往高鐵"), view("2", "往火車站")]
+    ) == [("182", [("往北大橋", "約 1 分"), ("往高鐵", "約 1 分")]), ("2", [("往火車站", "約 1 分")])]

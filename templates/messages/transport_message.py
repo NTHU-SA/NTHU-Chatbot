@@ -87,6 +87,47 @@ def _table_card(title, rows, *, note="", heading="", columns=(), widths=(3, 2)) 
     return card
 
 
+def grouped_arrivals(title, groups, *, actions, note=""):
+    """一個路線一組：號碼當小標，它的各個方向縮排在底下。
+
+    同一號公車的兩個方向本來只靠「第二列不寫號碼」表示同一組，但每一列都有
+    分隔線，看起來就是八個並排的項目，中間還夾著空格子。改成結構上分組之後，
+    分隔線只出現在路線之間，眼睛一眼就知道哪幾行是同一班車。
+    """
+    contents = []
+    for index, (route, arrivals) in enumerate(groups):
+        if index:
+            contents.append({"type": "separator", "color": FLEX_THEME["colors"]["line"]})
+        contents.append(text(route, weight="bold", margin="md" if index else "none"))
+        for destination, value in arrivals:
+            contents.append(
+                {
+                    "type": "box",
+                    "layout": "horizontal",
+                    "spacing": "sm",
+                    "paddingTop": FLEX_THEME["spacing"]["row"],
+                    "paddingBottom": FLEX_THEME["spacing"]["row"],
+                    # 縮排讓方向明顯屬於上面那個號碼。
+                    "paddingStart": FLEX_THEME["spacing"]["inset"],
+                    "contents": [
+                        text(destination, flex=5, color="muted"),
+                        text(value, flex=3, align="end"),
+                    ],
+                }
+            )
+    if note:
+        contents.append(text(note, size="caption", color="muted"))
+    card = bubble(title, contents)
+    card["styles"]["body"]["backgroundColor"] = FLEX_THEME["colors"]["surface"]
+    return [
+        FlexMessage(
+            alt_text=title,
+            contents=FlexContainer.from_dict(card),
+            quick_reply=_quick_reply(actions),
+        )
+    ]
+
+
 def comparison(title, rows, *, actions, note="", heading="", columns=(), widths=(3, 2)):
     """Render one wrapping grid. All rows share the same column widths."""
     card = _table_card(title, rows, note=note, heading=heading, columns=columns, widths=widths)
