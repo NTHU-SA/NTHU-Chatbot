@@ -370,7 +370,6 @@ def test_rich_menu_missing_assets_does_not_call_line(tmp_path):
     with (
         patch.object(rich_menu, "ApiClient") as api_client,
         patch.object(rich_menu.configuration, "access_token", "test-token"),
-        patch.object(rich_menu, "LIFF_ID", TEST_LIFF_ID),
         patch.object(
             rich_menu, "rich_menu_list", [{"richmenu_image": Path(tmp_path) / "missing.png"}]
         ),

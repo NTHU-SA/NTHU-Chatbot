@@ -18,7 +18,7 @@
 | 更多 → 學生餐廳 | `dining.open` → `dining.random`、`dining.directory(page)` → `dining.building(building_name)`、`dining.days` → `dining.weekend(schedule)` | 再推薦、目錄分頁、換天和返回。空資料可回主選單。原生電話及地圖 URI 保留。 | 建築、區域、店名、營業時間、店家備註及照片。英文 display name 不改變建築查詢值或地圖目標。 |
 | 功能選單、使用說明 | `@選單`／`@menu`、`@說明`／`help` → `menu.open`、`help.open` | 功能選單可進交通、公告、校務、地圖、海螺。說明卡提供網頁、分享、功能選單和新手任務。英文說明提供可執行的英文指令。 | 分享或網頁開啟後的外部內容。 |
 | 加好友、`@新手 lang=en`、說明卡 | `onboarding.open` → `onboarding.task(n,done)` | 每一步開啟同語言的子功能，並在同語言進度卡保留下一個任務與原 Quick Reply。停用、失敗及空結果保留進度並可重試。完成顯示稱號。 | LINE 顯示名稱。進度保存在按鈕。 |
-| 更多 → Web Chat、自由輸入 | 原生 LIFF URI 帶 `lang`。一對一的開啟卡另帶 `q` 和 `s`。 | `liff.state`、Auth0 redirect 和對話重開沿用同源處理。群組開啟卡只帶 `lang`。 | 問題預覽、對話內容、工具資料、官方系所清單及 Auth0／LINE 的服務頁面。 |
+| 網頁對話、自由輸入 | 開啟卡的原生 LIFF URI 帶 `lang`。一對一的開啟卡另帶 `q` 和 `s`。 | `liff.state`、Auth0 redirect 和對話重開沿用同源處理。群組開啟卡只帶 `lang`。 | 問題預覽、對話內容、工具資料、官方系所清單及 Auth0／LINE 的服務頁面。 |
 | 選單切換、系統訊息、異常 | 原生 `richmenuswitch` 使用四個既有 alias，`from` 表示來源介面語言。 | 切換成功靜默。失敗用來源語言並留在原頁。無效新版按鈕可重開功能選單，查詢異常可原樣重試。 | 錯誤提示由 Bot 提供，原始例外不回傳至 LINE。 |
 
 ### 指令、按鈕與語言
@@ -31,13 +31,13 @@
 
 - [Flex 預覽頁](../frontend/flex-preview.html)含兩語系的任務、開啟卡、圖書館第一／最後一頁與市公車故障狀態。選取任一項並點按鈕，檢查標籤與實際 payload。手機 LINE 另需驗證字級、換行及原生 Quick Reply。
 - LIFF 語言決策依序使用有效的 `lang`（包括 `liff.state`）、裝置選擇、瀏覽器支援語言、繁中。檢查登入前後、側欄、設定、同意、重試與刪除確認視窗。語言切換後檢查仍回到剛才的對話。
-- 用實機從英文 Rich Menu 和同一張自由問答卡開啟兩次。確認登入後保留 `lang=en`、`s` 和含 Unicode 的 `q`。第二次開啟同一個對話，已送出的問題不會重送。繁中做同樣操作，並在群組確認網址沒有 `q` 或 `s`。
+- 用實機從英文說明卡和同一張自由問答卡開啟兩次。確認登入後保留 `lang=en`、`s` 和含 Unicode 的 `q`。第二次開啟同一個對話，已送出的問題不會重送。繁中做同樣操作，並在群組確認網址沒有 `q` 或 `s`。
 - 英文隱私政策是第 4 版草稿的同義翻譯。Hosting 建置從同一個後端版本來源為兩頁蓋版本號。同意版本、資料類別、登入及刪除行為沿用既有流程。
 
 ## Staging 順序與回滾
 
 1. 使用 staging 專用環境、LINE channel、LIFF 與 Auth0 設定。保留前一個 Cloud Run revision、Hosting release，以及各 Rich Menu alias 與預設值。先發布 webhook 與 LIFF 前端。核對現有 Rich Menu、文字指令與新版按鈕皆可操作。部署流程見[部署與維運](../infra/README.md)。
-2. 在工作站注入 staging `LIFF_ID` 後執行 dry run。檢查四張 PNG、熱區、兩個 URI 語言和原生切換方向。切換仍由 LINE 完成。
+2. 執行 dry run。檢查四張 PNG、功能 postback、更多頁非互動占位區和原生切換方向。切換仍由 LINE 完成。
 3. 注入 staging channel 的 `LINE_CHANNEL_ACCESS_TOKEN` 並以全新私有 journal 路徑套用。腳本先記錄舊 alias 與預設值，逐一記錄本次建立的運行識別碼和上傳成功的資產。四張上傳完才切換 aliases 和預設選單。已選用舊資產的帳號可點原生同語言頁籤或切換語言，載入 alias 指向的新資產。
 4. 依上表實機走一遍，並確認未綁定帳號、同語言跨頁、語言切換留在同頁、卡片與目前 Rich Menu 語言互不影響。用 staging TDX 核對路線、方向、到站、YouBike 四站，以及站名和目的地的實際顯示。實機完成 Auth0、同意及同一對話重開。
 5. 上傳或切換半途失敗，使用同一份 journal 執行 `--rollback`。已建立但回應遺失的 menu 可從 LINE 資產名稱的此次執行識別碼找回。回滾可重跑，會恢復 alias 和預設值，保留舊資產及此次建立的資產。確認狀態恢復後，用新的 journal 路徑重試。若 channel 狀態超出 journal 記錄範圍，先核對目前 alias、預設值和帳戶，避免覆蓋後一次發布。
@@ -56,7 +56,7 @@ uv run python -m scripts.rich_menu --rollback staging-menu.json
 | Repo pytest 搭配 Firestore emulator | 598 通過，無跳過，覆蓋率 93.76% |
 | `node --test tests/*.test.cjs` | 46 通過，無跳過 |
 | `uv run pre-commit run --all-files` | isort、Black、Ruff、uv.lock 通過 |
-| Rich Menu dry run 與故障 mock | 四張選單通過檢查。缺 `LIFF_ID` 時提早失敗。模擬建立回應遺失、上傳中斷與切換中斷後，可用 journal 回滾。 |
+| Rich Menu dry run 與故障 mock | 四張選單通過檢查，更多頁的開發中區塊沒有熱區。模擬建立回應遺失、上傳中斷與切換中斷後，可用 journal 回滾。 |
 | 390px Chromium | 12 個 Flex 狀態通過寬度檢查。以模擬登入及 API 驗證英文同意、對話、個人設定、刪除確認及切回繁中。 |
 
 手機 LINE、真實 Auth0 登入、staging TDX 與 Rich Menu 實際套用列為 staging 驗收項目。

@@ -22,26 +22,24 @@ from linebot.v3.messaging import (
 )
 
 from src.app.handlers.postbacks import action_data, decode
-from templates.messages import liff_url
 
 load_dotenv()
-LIFF_ID = os.getenv("LIFF_ID", "")
 configuration = Configuration(access_token=os.getenv("LINE_CHANNEL_ACCESS_TOKEN"))
 ASSETS = Path(__file__).resolve().parents[1] / "data/richmenu"
 SIZE = (2500, 1000)
 JOURNAL_DIRECTORY = Path(__file__).resolve().parents[1] / ".rich-menu"
+TABS = [(0, 1250), (1250, 1050), (2300, 200)]
 PAGES = {
     "main": [
-        ("校園交通", "Transport", "transport.open", (0, 200, 810, 800)),
-        ("校園公佈欄", "Campus Notices", "info.open", (810, 200, 845, 400)),
-        ("校務資訊", "Academic Services", "affair.open", (1655, 200, 845, 400)),
-        ("校園地圖", "Campus Map", "map.open", (810, 600, 845, 400)),
-        ("神奇海螺", "Magic Conch", "magic.open", (1655, 600, 845, 400)),
+        ("校園交通", "Transit Info", "transport.open", (0, 200, 800, 800)),
+        ("校園公佈欄", "Campus Bulletin", "info.open", (800, 200, 850, 400)),
+        ("校務資訊", "Academic Info", "affair.open", (1650, 200, 850, 400)),
+        ("校園地圖", "Campus Map", "map.open", (800, 600, 850, 400)),
+        ("神奇海螺", "Magic Conch", "magic.open", (1650, 600, 850, 400)),
     ],
     "more": [
-        ("圖書館", "Library", "library.open", (0, 200, 1250, 400)),
-        ("學生餐廳", "Dining", "dining.open", (1250, 200, 1250, 400)),
-        ("和本汪聊天", "Open Web Chat", "liff", (0, 600, 2500, 400)),
+        ("圖書館", "Library", "library.open", (0, 200, 900, 400)),
+        ("學生餐廳", "Dining", "dining.open", (0, 600, 900, 400)),
     ],
 }
 
@@ -62,11 +60,11 @@ def menu(page, lang):
         )
 
     tabs = [
-        ("常用", "Favorites", alias("main", lang)),
-        ("更多", "More", alias("more", lang)),
-        ("English", "繁體中文", alias(page, "zh" if lang == "en" else "en")),
+        ("常用功能", "Quick Access", alias("main", lang)),
+        ("更多功能 >>", "More >>", alias("more", lang)),
+        ("EN", "中", alias(page, "zh" if lang == "en" else "en")),
     ]
-    for (zh, en, target), (x, width) in zip(tabs, [(0, 900), (900, 900), (1800, 700)], strict=True):
+    for (zh, en, target), (x, width) in zip(tabs, TABS, strict=True):
         area(
             (x, 0, width, 200),
             {
@@ -78,11 +76,7 @@ def menu(page, lang):
         )
     for zh, en, key, bounds in PAGES[page]:
         label = en if lang == "en" else zh
-        action = (
-            {"type": "uri", "uri": liff_url(LIFF_ID, lang=lang)}
-            if key == "liff"
-            else action_data(key, label, lang=lang)
-        )
+        action = action_data(key, label, lang=lang)
         area(bounds, action | {"label": label})
     name = alias(page, lang)
     return {
@@ -104,8 +98,6 @@ rich_menu_list = [menu(page, lang) for lang in ("zh", "en") for page in PAGES]
 
 
 def validate():
-    if not LIFF_ID.strip():
-        raise ValueError("LIFF_ID is required for the Rich Menu plan")
     aliases = {alias(page, lang) for page in PAGES for lang in ("en", "zh")}
     for item in rich_menu_list:
         image = item["richmenu_image"].read_bytes()
@@ -139,7 +131,7 @@ def validate():
                     or a.data != f"{a.rich_menu_alias_id}&from={lang}"
                 ):
                     raise ValueError("Invalid switch")
-            elif a.type != "uri" or a.uri != liff_url(LIFF_ID, lang=lang):
+            else:
                 raise ValueError("Invalid action")
     if {m["richmenu_alias"] for m in rich_menu_list} != aliases or len(rich_menu_list) != 4:
         raise ValueError("Missing menu")
@@ -175,14 +167,16 @@ def point(api, name, current, target):
 def save_journal(journal, record):
     """Keep the preceding valid record if writing a new checkpoint fails."""
     journal = journal_path(journal)
-    with tempfile.NamedTemporaryFile(mode="w", dir=journal.parent, delete=False) as file:
-        temporary = Path(file.name)
-        try:
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=journal.parent, delete=False) as file:
+            temporary = Path(file.name)
             json.dump(record, file, indent=2)
             file.flush()
             os.fsync(file.fileno())
-            os.replace(temporary, journal)
-        finally:
+        os.replace(temporary, journal)
+    finally:
+        if temporary is not None:
             temporary.unlink(missing_ok=True)
 
 
