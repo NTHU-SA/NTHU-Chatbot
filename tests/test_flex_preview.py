@@ -80,5 +80,9 @@ async def test_preview_includes_bilingual_result_flows_and_single_message_except
             intro, card = samples[name + suffix]
             assert intro["type"] == "text" and intro["text"]
             assert card["type"] == "flex" and card["contents"]["type"] == "bubble"
+        for name in ("laundry", "sports"):
+            intro, card = samples[name + suffix]
+            assert intro["type"] == "text" and intro["text"]
+            assert card["type"] == "flex" and card["contents"]["type"] == "carousel"
         title = samples["jobs" + suffix][1]["contents"]["contents"][0]["header"]["contents"][0]
         assert title["size"] == "sm" and title["wrap"] and title["text"].endswith("12 月 20 日）")

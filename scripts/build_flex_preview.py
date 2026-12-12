@@ -366,6 +366,18 @@ async def language_samples(lang):
         bus.bus_menu(SimpleNamespace(params={}), expanded=False),
     )
     await command("transport", "校園交通", "四項交通查詢共用一張選單。", "@公車")
+    await command(
+        "laundry",
+        "洗衣機",
+        "選擇宿舍後直接開啟 NTHU Mods 即時洗衣機頁。",
+        "@洗衣機",
+    )
+    await command(
+        "sports",
+        "體育場館",
+        "依場館開啟 NTHU Mods 即時人流與開館資訊。",
+        "@體育場館",
+    )
     for key, title, path in [
         ("direction", "校巴方向", "校巴"),
         ("timetable", "校巴班表", "校巴班表"),

@@ -4,10 +4,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from src.app.handlers.command_handler import command_handler
 from src.app.handlers.postbacks import decode
 from src.core.locale import current_locale
-from src.modules import dining
+from src.modules import dining, laundry
 from src.modules import map as campus_map
+from src.modules import sports
 from src.modules.bus import bus
 from src.modules.library import library
 from src.utils import announcecrawler
@@ -25,6 +27,69 @@ class _FixedNoon(datetime):
 
 def fake_api(module, return_value=None):
     return patch.object(module.nthuapi, "get", new=AsyncMock(return_value=return_value))
+
+
+# -- NTHU Mods deep links --
+def _deep_link_actions(messages):
+    contents = messages[1].contents
+    cards = contents.contents if contents.type == "carousel" else [contents]
+    return [action for card in cards for action in [item.action for item in card.body.contents]]
+
+
+def test_laundry_menu_links_every_dorm_to_nthumods():
+    messages = laundry.laundry_menu(command())
+    actions = _deep_link_actions(messages)
+    urls = [action.uri for action in actions]
+
+    assert messages[0].text == "選擇宿舍，查看洗衣機與烘衣機的即時狀態。"
+    assert urls[0] == "https://nthumods.com/zh/laundry"
+    assert [url.removeprefix("https://nthumods.com/zh/laundry?dorm=") for url in urls[1:]] == [
+        dorm for _, _, dorm in laundry.DORMS
+    ]
+    assert all(action.uri.startswith("https://nthumods.com/zh/") for action in actions)
+
+
+def test_sports_menu_links_facilities_and_keeps_weight_room_name():
+    messages = sports.sports_menu(command())
+    actions = _deep_link_actions(messages)
+    urls = [action.uri for action in actions]
+
+    assert len(messages[1].contents.contents) == 3
+    assert urls[0] == "https://nthumods.com/zh/sports-venues"
+    facilities = [action.uri.partition("facility=")[2] for action in actions[1:]]
+    assert len(facilities) == 18
+    assert (
+        "%E9%AB%94%E8%83%BD%E8%A8%93%E7%B7%B4%E5%AE%A4%28%E9%87%8D%E8%A8%93%E5%AE%A4%29"
+        in facilities
+    )
+
+
+def test_nthumods_deeplinks_follow_the_current_locale():
+    token = current_locale.set("en")
+    try:
+        laundry_actions = _deep_link_actions(laundry.laundry_menu(command()))
+        sports_actions = _deep_link_actions(sports.sports_menu(command()))
+    finally:
+        current_locale.reset(token)
+
+    assert laundry_actions[0].label == "All dorms"
+    assert all(
+        action.uri.startswith("https://nthumods.com/en/")
+        for action in laundry_actions + sports_actions
+    )
+
+
+async def test_nthumods_commands_are_independent_registered_entries():
+    for data, module, label in (
+        ("@洗衣機", "laundry", "洗衣機即時狀態"),
+        ("@laundry", "laundry", "Laundry availability"),
+        ("v=1&a=sports.open&lang=en", "sports", "Sports venue information"),
+    ):
+        command = decode(data) if data.startswith("v=") else data
+        assert command_handler.parse_command(command)[0] == module
+        messages = await command_handler.process_message(command, None)
+        assert messages[1].alt_text == label
+        assert messages[1].contents.type == "carousel"
 
 
 # -- bus --

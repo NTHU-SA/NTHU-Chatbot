@@ -12,6 +12,8 @@ modules:
     prefix: 公佈欄
   library:
     prefix: 圖書館
+  laundry:
+    prefix: 洗衣機
   magic:
     prefix: 神奇海螺
   map:
@@ -20,3 +22,5 @@ modules:
     prefix: 選單
   onboarding:
     prefix: 新手
+  sports:
+    prefix: 體育場館

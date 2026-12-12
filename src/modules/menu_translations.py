@@ -50,8 +50,10 @@ MODULES = {
     "info": "Campus notices",
     "dining": "Dining",
     "library": "Library",
+    "laundry": "Laundry",
     "magic": "Magic Conch",
     "menu": "Campus services",
+    "sports": "Sports venues",
 }
 
 
