@@ -77,7 +77,7 @@ PARAMS = {
         "page": PAGE,
     },
     "transport.coach": {"direction": "taipei|hsinchu|0|1", "stop": "station|mackay|nthu"},
-    "transport.bike": {"stop": "all|north|delta|nanda"},
+    "transport.bike": {},
     "shuttle.direction": SHUTTLE_FILTERS,
     "shuttle.stops": SHUTTLE_FILTERS | {"direction": SHUTTLE_DIRECTION},
     "shuttle.arrivals": SHUTTLE_FILTERS

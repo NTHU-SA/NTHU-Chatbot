@@ -139,6 +139,10 @@ async def build_samples() -> list[dict]:
                     return_value=(
                         [
                             {"StationUID": "preview", "StationName": {"Zh_tw": "清華大學(北校門)"}},
+                            {
+                                "StationUID": "snackbar",
+                                "StationName": {"Zh_tw": "清華大學(小吃部)"},
+                            },
                             {"StationUID": "delta", "StationName": {"Zh_tw": "清華大學(台達館)"}},
                         ],
                         [
@@ -147,6 +151,13 @@ async def build_samples() -> list[dict]:
                                 "ServiceStatus": 1,
                                 "AvailableRentBikes": 0,
                                 "AvailableReturnBikes": 8,
+                                "UpdateTime": transport_now.isoformat(),
+                            },
+                            {
+                                "StationUID": "snackbar",
+                                "ServiceStatus": 1,
+                                "AvailableRentBikes": 9,
+                                "AvailableReturnBikes": 5,
                                 "UpdateTime": transport_now.isoformat(),
                             },
                             {
@@ -165,11 +176,9 @@ async def build_samples() -> list[dict]:
             clock.now.return_value = transport_now
             add(
                 "transport-bike",
-                "YouBike 三站",
-                "同卡比較三站可借、可還及資料缺漏。",
-                await command_handler.process_message(
-                    "@公車/交通YouBike lang=en stop=all", "preview"
-                ),
+                "YouBike 四站",
+                "同卡比較四站可借、可還及資料缺漏。",
+                await command_handler.process_message("@公車/交通YouBike lang=en", "preview"),
             )
         with (
             patch.object(
@@ -205,16 +214,36 @@ async def build_samples() -> list[dict]:
                 ),
             )
         for direction, lang in (("1", "en"), ("0", "zh")):
+            stop_names = (
+                [
+                    ("新竹轉運站", "Hsinchu Bus Station"),
+                    ("馬偕醫院", "MacKay Hospital"),
+                    ("清華大學", "NTHU"),
+                    ("陽明交大光復路", "NYCU Guangfu Road"),
+                    ("臺北轉運站", "Taipei Bus Station"),
+                ]
+                if direction == "1"
+                else [
+                    ("臺北轉運站", "Taipei Bus Station"),
+                    ("酒泉重慶路口", "Jiuquan–Chongqing Intersection"),
+                    ("陽明交大光復路", "NYCU Guangfu Road"),
+                    ("清華大學", "NTHU"),
+                    ("馬偕醫院", "MacKay Hospital"),
+                    ("新竹轉運站", "Hsinchu Bus Station"),
+                ]
+            )
             arrivals = [
                 {
-                    "StopName": {"Zh_tw": names[0]},
+                    "StopUID": f"{direction}-{sequence}",
+                    "StopSequence": sequence,
+                    "StopName": {"Zh_tw": zh, "En": en},
                     "Direction": int(direction),
                     "StopStatus": 0,
                     "EstimateTime": seconds,
                     "SrcUpdateTime": transport_now.isoformat(),
                 }
-                for (names, _), seconds in zip(
-                    transport.COACH_BOARDING[direction], (720, 480, 0), strict=True
+                for sequence, ((zh, en), seconds) in enumerate(
+                    zip(stop_names, (720, 540, 360, 180, 60, 0), strict=False), start=1
                 )
             ]
             with (
@@ -225,7 +254,7 @@ async def build_samples() -> list[dict]:
                 add(
                     f"transport-coach-{direction}",
                     "豪泰 · " + ("往臺北" if direction == "1" else "往新竹"),
-                    "主線三站，各站獨立顯示下一班。",
+                    "主線全部站，各站獨立顯示下一班。",
                     await command_handler.process_message(
                         f"@公車/交通客運 direction={direction} lang={lang}", "preview"
                     ),

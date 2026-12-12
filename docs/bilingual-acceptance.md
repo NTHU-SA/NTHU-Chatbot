@@ -9,7 +9,7 @@
 | 常用 → 校園交通 | `transport.open` → `transport.shuttle` → `shuttle.stops(direction)` → `shuttle.arrivals(stop,direction)` | 更新同一站、方向和篩選。換站或方向、`shuttle.timetable` 選 `day=current/weekday/weekend`，交通首頁用 `transport.open`。查無班次顯示該時段狀態。 | 未對應站名、班表附註與機關提供的路線資訊。已知站點用固定代碼查原始名稱。 |
 | 接駁車 → 公告、兩份路線圖、NTHUMods | `shuttle.notices`、`shuttle.main_map`、`shuttle.nanda_map`，即時追蹤連結為 URI | 公告空結果、公告卡與路線圖末張均可用 `transport.shuttle` 返回 | 事務組文章標題、日期與連結、官方圖檔內文字、外部追蹤網頁。 |
 | 交通 → 新竹市公車 | `transport.city(stop,direction,route)`。選路線用 `choose=1`，分頁另帶 `page` | 無 TDX 時提供備援路線。有即時資料時先套方向，再列路線。更新保留站牌、路線與方向，返回站牌選單。 | TDX 路線名、目的地與官方追蹤連結，來源提供英文時使用其英文。 |
-| 交通 → 豪泰 2011、YouBike | `transport.coach(direction,stop)`、`transport.bike(stop)` | 更新與換向沿用當次語言，返回 `transport.open`。檢查無車、停運、過期與零值。 | 公車與自行車資料來源的站名及時間，已知站點使用既有英文顯示名。 |
+| 交通 → 豪泰 2011、YouBike | `transport.coach(direction,stop)`、`transport.bike` | 更新與換向沿用當次語言，返回 `transport.open`。YouBike 固定顯示四站。檢查無車、停運、過期與零值。 | 公車與自行車資料來源的站名及時間，已知站點使用既有英文顯示名。 |
 | 常用 → 校園公佈欄 | `info.open` → `info.jobs`、`info.arts` | 結果與空結果有 `info.open` 返回 | 公告板及文章標題、日期、原文 URI。有英文標題欄位時優先顯示。 |
 | 常用 → 校務資訊 | `affair.open` → 課程、助學、社團、南大服務的 URI | 可從 LINE 常用再次開啟，四個原生連結標籤跟隨語言 | 外部網站內容及網站自己的語言選擇。 |
 | 常用 → 校園地圖 | `map.open` → `map.location(query)` → 原生位置訊息與地圖 URI | 圖卡與查無地點可用 `map.open` 返回。新版 query 可含空白、Unicode、等號及標點。 | 英文名稱有值時用於顯示，位置地址、查詢名稱及座標使用原始資料。 |
@@ -35,7 +35,7 @@
 1. 使用 staging 專用環境、LINE channel、LIFF 與 Auth0 設定。保留前一個 Cloud Run revision、Hosting release，以及各 Rich Menu alias 與預設值。先發布可同時接收舊指令及兩代 `v=1` payload 的 webhook，並發布 LIFF 前端。用歷史繁中及英文按鈕確認兩代皆可用。部署流程見[部署與維運](../infra/README.md)。
 2. 在工作站注入 staging `LIFF_ID` 後執行 dry run。檢查四張 PNG、熱區、兩個 URI 語言和原生切換方向。切換仍由 LINE 完成。
 3. 注入 staging channel 的 `LINE_CHANNEL_ACCESS_TOKEN` 並以全新私有 journal 路徑套用。腳本先記錄舊 alias 與預設值，逐一記錄本次建立的運行識別碼和上傳成功的資產。四張上傳完才切換 aliases 和預設選單。已選用舊資產的帳號可點原生同語言頁籤或切換語言，載入 alias 指向的新資產。
-4. 依上表實機走一遍，並確認未綁定帳號、同語言跨頁、語言切換留在同頁、歷史卡與目前 Rich Menu 語言互不影響。用 staging TDX 核對路線、方向、到站、YouBike 三站，以及站名和目的地的實際顯示。實機完成 Auth0、同意及同一對話重開。
+4. 依上表實機走一遍，並確認未綁定帳號、同語言跨頁、語言切換留在同頁、歷史卡與目前 Rich Menu 語言互不影響。用 staging TDX 核對路線、方向、到站、YouBike 四站，以及站名和目的地的實際顯示。實機完成 Auth0、同意及同一對話重開。
 5. 上傳或切換半途失敗，使用同一份 journal 執行 `--rollback`。已建立但回應遺失的 menu 可從 LINE 資產名稱的此次執行識別碼找回。回滾可重跑，會恢復 alias 和預設值，保留舊資產及此次建立的資產。確認狀態恢復後，用新的 journal 路徑重試。若 channel 狀態超出 journal 記錄範圍，先核對目前 alias、預設值和帳戶，避免覆蓋後一次發布。
 6. 回滾時先還原 Rich Menu。已送出的新版卡片與使用者已切換到的舊資產仍可能存在，保留支援新增 action 的 webhook 可讓歷史按鈕繼續運作。若必須緊急回到合併前的 webhook，新增 action 會提示重開選單。Cloud Run 流量及 Hosting release 回滾依[發版指南](development.md#分支與發版)。
 
