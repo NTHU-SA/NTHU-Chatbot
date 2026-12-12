@@ -65,9 +65,9 @@ staging / prod 各自注入 LIFF ID 與金鑰，不寫進 repo；更換 LIFF app
 uv run python -m scripts.rich_menu
 ```
 
-繁中使用既有 `menu-main`、`menu-more`，英文使用 `menu-main-en`、`menu-more-en`。每個 alias 對應 `data/richmenu/<alias>.png`。切換成功保持靜默；失敗時聊天室提供可讀提示。功能 postback 以 `v=1&a=transport.open&lang=en` 等格式呼叫同一個 dispatcher。語言跟隨該次按鈕操作，未綁定帳號也可使用，歷史按鈕不會變更使用者目前的 Rich Menu。
+繁中使用既有 `menu-main`、`menu-more`，英文使用 `menu-main-en`、`menu-more-en`。每個 alias 對應 `data/richmenu/<alias>.png`。切換成功保持靜默；失敗時聊天室提供可讀提示。功能 postback 以 `v=1&a=transport.open&lang=en` 等格式呼叫同一個 dispatcher。語言跟隨該次按鈕操作，未綁定帳號也可使用，按鈕不會變更使用者目前的 Rich Menu。
 
-上線時先發布相容新舊 postback 的 webhook 與 LIFF 前端，再設定該 LINE 頻道的 `LINE_CHANNEL_ACCESS_TOKEN` 與 `LIFF_ID`，指定全新的 journal 檔名。腳本只接受純檔名，並將檔案限制在 repo 的 `.rich-menu/` 目錄。以下兩個指令分別用於套用及必要時回滾：
+上線時先發布支援現行 Rich Menu 入口的 webhook 與 LIFF 前端，再設定該 LINE 頻道的 `LINE_CHANNEL_ACCESS_TOKEN` 與 `LIFF_ID`，指定全新的 journal 檔名。腳本只接受純檔名，並將檔案限制在 repo 的 `.rich-menu/` 目錄。以下兩個指令分別用於套用及必要時回滾：
 
 ```sh
 uv run python -m scripts.rich_menu --apply staging-menu.json
@@ -83,5 +83,6 @@ uv run python -m scripts.rich_menu --rollback staging-menu.json
 `TDX_CLIENT_ID` 與 `TDX_CLIENT_SECRET`。prod 啟用時必須使用獨立的 `-prod` Secret。
 Cloud Build 只更新映像，兩個服務的環境設定各自維護。
 
-TDX 請求逾時上限為 5 秒（含取 token，各 HTTP 階段上限 3 秒）。
+TDX 查詢結果在各實例[快取 60 秒](campus-api.md#tdx-快取與資料時間)，包含按鈕更新。
+TDX 單次請求逾時上限為 5 秒（含取 token，各 HTTP 階段上限 3 秒）。
 若 TDX 未設定、暫時無法連線或已達額度，LINE 卡片仍提供官方連結。

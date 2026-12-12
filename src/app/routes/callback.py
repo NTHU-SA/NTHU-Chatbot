@@ -23,7 +23,13 @@ from linebot.v3.webhooks import (
 from log import logger
 from src.app.background import BackgroundWrites
 from src.app.handlers.command_handler import command_handler
-from src.app.handlers.postbacks import DecodedPostback, button_action, decode, reply_language
+from src.app.handlers.postbacks import (
+    DecodedPostback,
+    button_action,
+    decode,
+    postback_language,
+    text_language,
+)
 from src.application.models.identity import AccountDisabledError
 from src.application.services.usage_stats import FOLLOW, MESSAGE, POSTBACK, UNFOLLOW
 from src.core.locale import COPY, current_locale, message
@@ -72,18 +78,25 @@ async def linked_menu_locale(event, state):
     return "zh"
 
 
-async def event_locale(event, state):
+async def event_context(event, state) -> tuple[str, DecodedPostback | None]:
+    """Decode a button once and scope the locale before any user or module lookup."""
     if isinstance(event, PostbackEvent):
         data = event.postback.data
         switch = menu_switch(data)
-        if switch and (event.postback.params or {}).get("status") not in {None, "SUCCESS"}:
-            return switch[1] or await linked_menu_locale(event, state)
-        return reply_language(data) or "zh"
+        if switch:
+            if (event.postback.params or {}).get("status") not in {None, "SUCCESS"}:
+                return switch[1] or await linked_menu_locale(event, state), None
+            return MENU_LOCALES[switch[0]], None
+        try:
+            command = decode(data)
+        except ValueError:
+            return postback_language(data) or "zh", None
+        return command.lang, command
     if isinstance(event, MessageEvent) and isinstance(event.message, TextMessageContent):
-        return reply_language(event.message.text) or await linked_menu_locale(event, state)
+        return text_language(event.message.text) or await linked_menu_locale(event, state), None
     if isinstance(event, FollowEvent):
-        return await linked_menu_locale(event, state)
-    return "zh"
+        return await linked_menu_locale(event, state), None
+    return "zh", None
 
 
 async def resolve_user(event, state) -> str | None:
@@ -128,12 +141,13 @@ async def handle_callback(request: Request):
     for event in events:
         token = current_locale.set("zh")
         try:
-            current_locale.set(await event_locale(event, state))
+            locale, command = await event_context(event, state)
+            current_locale.set(locale)
             user_id = await resolve_user(event, state)
             if isinstance(event, MessageEvent) and isinstance(event.message, TextMessageContent):
                 await handle_message(event, state, user_id, writes)
             elif isinstance(event, PostbackEvent):
-                await handle_postback(event, state, user_id, writes)
+                await handle_postback(event, state, user_id, writes, command)
             elif isinstance(event, FollowEvent):
                 await handle_follow(event, state, writes)
             elif isinstance(event, UnfollowEvent):
@@ -239,7 +253,9 @@ async def handle_message(event: MessageEvent, state, user_id, writes):
         logger.warning("沒有產生任何回覆訊息。")
 
 
-async def handle_postback(event: PostbackEvent, state, user_id, writes):
+async def handle_postback(
+    event: PostbackEvent, state, user_id, writes, command: DecodedPostback | None
+):
     """
     處理 Postback 事件。
 
@@ -254,35 +270,28 @@ async def handle_postback(event: PostbackEvent, state, user_id, writes):
         if switch in {None, "SUCCESS"}:
             return
         messages = message("error.menu_switch")
-    elif postback_data.startswith(command_handler.command_prefix):
-        messages = await run_command(postback_data, user_id, state, writes)
+    elif command is None:
+        messages = [
+            TextMessage(
+                text=message("error.invalid_button"),
+                quick_reply=QuickReply(
+                    items=[QuickReplyItem(action=button_action("menu.open", message("nav.menu")))]
+                ),
+            )
+        ]
     else:
-        try:
-            command = decode(postback_data)
-        except ValueError:
-            messages = [
-                TextMessage(
-                    text=message("error.invalid_button"),
-                    quick_reply=QuickReply(
-                        items=[
-                            QuickReplyItem(action=button_action("menu.open", message("nav.menu")))
-                        ]
-                    ),
+        messages = await run_command(command, user_id, state, writes)
+        if isinstance(messages, str):
+            actions = [
+                QuickReplyItem(
+                    action=button_action(command.action, message("nav.retry"), **command.params)
                 )
             ]
-        else:
-            messages = await run_command(command, user_id, state, writes)
-            if isinstance(messages, str):
-                actions = [
-                    QuickReplyItem(
-                        action=button_action(command.action, message("nav.retry"), **command.params)
-                    )
-                ]
-                if command.action != "menu.open":
-                    actions.append(
-                        QuickReplyItem(action=button_action("menu.open", message("nav.menu")))
-                    )
-                messages = [TextMessage(text=messages, quick_reply=QuickReply(items=actions))]
+            if command.action != "menu.open":
+                actions.append(
+                    QuickReplyItem(action=button_action("menu.open", message("nav.menu")))
+                )
+            messages = [TextMessage(text=messages, quick_reply=QuickReply(items=actions))]
     if isinstance(messages, str):
         messages = [TextMessage(text=messages)]
 

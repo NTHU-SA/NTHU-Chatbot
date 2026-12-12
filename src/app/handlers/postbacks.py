@@ -6,6 +6,7 @@ from urllib.parse import parse_qsl, quote_plus, urlencode
 
 from linebot.v3.messaging import PostbackAction
 
+from src.application.models.transport import CAMPUS_STOPS, CITY_STOPS
 from src.core.locale import current_locale
 
 COMMANDS = {
@@ -14,7 +15,6 @@ COMMANDS = {
     "transport.city": "@公車/交通市公車",
     "transport.coach": "@公車/交通客運",
     "transport.bike": "@公車/交通YouBike",
-    "shuttle.direction": "@公車/動態公車查詢",
     "shuttle.stops": "@公車/選擇站點",
     "shuttle.arrivals": "@公車/查詢站點與方向",
     "shuttle.timetable": "@公車/交通班表",
@@ -48,7 +48,7 @@ COMMANDS = {
 ENGLISH_COMMANDS = {
     "@" + action.replace(".", "/").removesuffix("/open"): command
     for action, command in COMMANDS.items()
-}
+} | {"@shuttle/direction": "@公車/動態公車查詢"}
 
 LANGUAGES = {"en", "zh"}
 SHUTTLE_FILTERS = {
@@ -59,7 +59,11 @@ SHUTTLE_FILTERS = {
 }
 NAME = r"[^\x00-\x1f\x7f]{1,100}"
 SHUTTLE_DIRECTION = "up|down|all"
-SHUTTLE_STOP = "north|general2|maple|humanities|tsmc|parking|south|nanda"
+SHUTTLE_QUERY = SHUTTLE_FILTERS | {
+    "direction": SHUTTLE_DIRECTION,
+    "stop": "|".join(CAMPUS_STOPS),
+    "stop_name": NAME,
+}
 PAGE = "[1-9][0-9]{0,3}"
 CITY_ROUTE = r"[0-9A-Za-zÀ-ž\u3400-\u9fff-]{1,15}"
 TASK = "bus|library|dining"
@@ -72,23 +76,21 @@ PARAMS = {
     "transport.city": {
         "direction": "all|0|1",
         "route": CITY_ROUTE,
-        "stop": "nanda|north|nthu|station",
+        "stop": "|".join(CITY_STOPS),
         "choose": "1",
         "page": PAGE,
     },
-    "transport.coach": {"direction": "taipei|hsinchu|0|1", "stop": "station|mackay|nthu"},
-    "transport.bike": {"stop": "all|north|snackbar|delta|nanda"},
-    "shuttle.direction": SHUTTLE_FILTERS,
+    "transport.coach": {"direction": "0|1"},
+    "transport.shuttle": SHUTTLE_FILTERS,
     "shuttle.stops": SHUTTLE_FILTERS | {"direction": SHUTTLE_DIRECTION},
-    "shuttle.arrivals": SHUTTLE_FILTERS
-    | {"direction": SHUTTLE_DIRECTION, "stop": SHUTTLE_STOP, "stop_name": NAME},
-    "shuttle.timetable": SHUTTLE_FILTERS
-    | {"direction": SHUTTLE_DIRECTION, "stop": SHUTTLE_STOP, "stop_name": NAME},
+    "shuttle.arrivals": SHUTTLE_QUERY,
+    "shuttle.timetable": SHUTTLE_QUERY,
     "onboarding.task": {"n": TASK, "done": rf"(?:{TASK})(?:,(?:{TASK})){{0,2}}"},
 }
 REQUIRED = {
     "shuttle.stops": {"direction"},
     "shuttle.arrivals": {"direction"},
+    "shuttle.timetable": {"direction"},
     "onboarding.task": {"n"},
 }
 MAX_DATA = 300
@@ -121,7 +123,9 @@ def _validate(action, lang, params):
         params and "stop" not in params or "page" in params and params.get("choose") != "1"
     ):
         raise ValueError("missing stop or route picker")
-    if action == "shuttle.arrivals" and ("stop" in params) == ("stop_name" in params):
+    if action in {"shuttle.arrivals", "shuttle.timetable"} and ("stop" in params) == (
+        "stop_name" in params
+    ):
         raise ValueError("expected one stop identifier")
 
 
@@ -177,24 +181,30 @@ def button_action(action, label, **kwargs):
     return PostbackAction.from_dict(action_data(action, label, **kwargs))
 
 
-def reply_language(data):
-    """Read a valid language even when a postback has an invalid action or parameter."""
-    parts = data.split()
-    if not parts:
-        return None
-    head, *parts = parts
-    if data.startswith("@"):
-        values = dict(p.split("=", 1) for p in parts if "=" in p)
-        lang = values.get("lang")
-        if lang in LANGUAGES:
-            return lang
-        if head in ENGLISH_COMMANDS or head == "@公車/transport":
-            return "en"
-        return None
-    if data.strip().lower() == "help":
+def text_language(text: str) -> str | None:
+    """Only commands and the help keyword can override the Rich Menu locale."""
+    if text.strip().lower() == "help":
         return "en"
+    if not text.startswith("@"):
+        return None
+    head, *parts = text.split()
+    values = dict(p.split("=", 1) for p in parts if "=" in p)
+    lang = values.get("lang")
+    if lang in LANGUAGES:
+        return lang
+    if head in ENGLISH_COMMANDS or head == "@公車/transport":
+        return "en"
+    return None
+
+
+def postback_language(data: str) -> str | None:
+    """Recover the language for an invalid button without dispatching its contents."""
     try:
-        langs = [value for key, value in parse_qsl(data, max_num_fields=10) if key == "lang"]
+        langs = [
+            value
+            for key, value in parse_qsl(data, keep_blank_values=True, max_num_fields=10)
+            if key == "lang"
+        ]
     except ValueError:
         return None
     return langs[0] if len(langs) == 1 and langs[0] in LANGUAGES else None

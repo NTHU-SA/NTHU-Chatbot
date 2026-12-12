@@ -18,7 +18,7 @@ from src.app.handlers.postbacks import (
     DecodedPostback,
     button_action,
     decode,
-    reply_language,
+    text_language,
 )
 from src.core.locale import current_locale
 from src.core.locale import message as copy
@@ -69,7 +69,6 @@ class CommandEvent:
         self.message = text
         self.params = params
         self.run = run
-        self.locale = current_locale.get()
 
 
 class CommandHandlerError(Exception):
@@ -261,7 +260,7 @@ class CommandHandler:
         title, description, label = translation or (info.title, info.description, None)
         actions = []
         for action in info.actions:
-            if action.type == "postback" and action.data.startswith("v="):
+            if action.type == "postback":
                 spec = decode(action.data)
                 actions.append(button_action(spec.action, label or action.label, **spec.params))
             else:
@@ -318,53 +317,18 @@ class CommandHandler:
         支援解析 `key=value` 格式的參數。
         """
         if isinstance(message, DecodedPostback):
-            module, prefix, name, _ = self.parse_command(message.command)
-            return module, prefix, name, message.params | {"lang": message.lang}
-        head, separator, tail = message.partition(" ")
-        if head in ENGLISH_COMMANDS:
-            message = ENGLISH_COMMANDS[head] + separator + tail
-
-        if not message.startswith(self.command_prefix):
-            return "", "", "", {}
-
-        command_text = message[len(self.command_prefix) :]
-        parts = command_text.split("/", 1)
-
-        if len(parts) < 2:
-            prefix, _, tail = parts[0].partition(" ")
-            module = self.prefix_to_module_name.get(prefix, "")
-            return (
-                module,
-                prefix,
-                "",
-                dict(pair.split("=", 1) for pair in tail.split() if "=" in pair),
-            )
-
-        prefix, command_string = parts
-
-        params = {}
-        command_name = ""
-
-        param_delimiter_index = command_string.find(" ")
-        if param_delimiter_index != -1:
-            command_name = command_string[:param_delimiter_index].strip()
-            params_string = command_string[param_delimiter_index:].strip()
-
-            param_pairs = params_string.split(" ")
-            for pair in param_pairs:
-                if "=" in pair:
-                    key, value = pair.split("=", 1)
-                    params[key.strip()] = value.strip()
-                elif pair:
-                    # 不記錄參數與指令內容（隱私權政策：@ 指令只記錄使用的功能）
-                    logger.warning("參數格式錯誤（缺少等號），已忽略")
+            head = message.command
+            params = message.params
         else:
-            command_name = command_string.strip()
+            if not message.startswith(self.command_prefix):
+                return "", "", "", {}
+            head, *parts = message.split()
+            head = ENGLISH_COMMANDS.get(head, head)
+            params = dict(part.split("=", 1) for part in parts if "=" in part)
+            params.pop("lang", None)
 
-        module = self.prefix_to_module_name.get(prefix, "")
-        if module == "map" and "query" in params:
-            params["query"] = params["query"].replace("_space_", " ")
-        return module, prefix, command_name, params
+        prefix, _, name = head.removeprefix(self.command_prefix).partition("/")
+        return self.prefix_to_module_name.get(prefix, ""), prefix, name, params
 
     async def execute_command(
         self,
@@ -422,17 +386,14 @@ class CommandHandler:
         `CommandEvent.run`，見該處說明。
         """
         module, prefix, command_name, params = self.parse_command(message)
-        explicit = message.lang if isinstance(message, DecodedPostback) else reply_language(message)
+        explicit = message.lang if isinstance(message, DecodedPostback) else text_language(message)
         lang = explicit or current_locale.get()
         token = current_locale.set(lang)
         try:
             text = message.command if isinstance(message, DecodedPostback) else message
-            params = params | {"lang": lang}
-            result = await self.execute_command(
+            return await self.execute_command(
                 module, prefix, command_name, user_id, text, params, run
             )
-            # A few legacy commands yield image messages.
-            return list(result) if result and not isinstance(result, (str, list)) else result
         except ModuleNotFoundError as e:
             # 例外訊息含使用者輸入的指令文字：只記錄類型
             logger.warning("處理訊息失敗: {}", type(e).__name__)

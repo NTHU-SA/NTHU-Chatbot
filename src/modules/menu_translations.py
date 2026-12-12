@@ -2,7 +2,7 @@
 
 MENUS = {
     "menu.jobs": ("Campus jobs", "See campus job announcements.", "View jobs"),
-    "shuttle.direction": (
+    "transport.shuttle": (
         "Shuttle arrivals",
         "Check shuttle arrivals by stop.",
         "Choose direction",

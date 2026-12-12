@@ -16,7 +16,8 @@ TOKEN_URL = f"{HOST}/auth/realms/TDXConnect/protocol/openid-connect/token"
 API_URL = f"{HOST}/api/basic/v2"
 CITY = "Hsinchu"
 FRESHNESS = timedelta(minutes=5)
-METADATA_CACHE_SECONDS = 30
+DATA_CACHE_SECONDS = 60
+BUS_PATHS = {"city": f"City/{CITY}", "coach": "InterCity/2011"}
 
 
 class TransportUnavailable(Exception):
@@ -47,13 +48,24 @@ def source_time(row: dict, now: datetime) -> datetime | None:
     return None
 
 
+def _route_key(row: dict) -> tuple:
+    return row.get("RouteUID"), row.get("SubRouteUID"), row.get("Direction")
+
+
+def _stop_name(row: dict) -> str | None:
+    return (row.get("StopName") or {}).get("Zh_tw")
+
+
+def _stop_key(row: dict) -> tuple:
+    return _route_key(row), _stop_name(row)
+
+
 class TdxClient:
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None):
         self._transport = transport
         self._tokens = TTLCache(maxsize=1, ttl=3600)
-        self._stations = TTLCache(maxsize=1, ttl=METADATA_CACHE_SECONDS)
-        self._routes = TTLCache(maxsize=2, ttl=METADATA_CACHE_SECONDS)
-        self._route_stops = TTLCache(maxsize=2, ttl=METADATA_CACHE_SECONDS)
+        self._data = TTLCache(maxsize=128, ttl=DATA_CACHE_SECONDS, timer=monotonic)
+        self._pending: dict[tuple, asyncio.Task[list[dict]]] = {}
         self._token_lock = asyncio.Lock()
 
     async def _token(self, http: httpx.AsyncClient) -> str:
@@ -84,6 +96,26 @@ class TdxClient:
     async def _get(
         self, operation: str, path: str, params: dict[str, Any] | None = None
     ) -> list[dict]:
+        # Cache raw rows only. Language, arrival countdowns and freshness are per reply.
+        key = path, tuple(sorted((params or {}).items()))
+        cached = self._data.get(key)
+        if cached is not None:
+            return cached
+
+        def completed(task):
+            self._pending.pop(key)
+            if not task.cancelled() and task.exception() is None:
+                self._data[key] = task.result()
+
+        task = self._pending.get(key)
+        if task is None:
+            task = asyncio.create_task(self._fetch(operation, path, params))
+            self._pending[key] = task
+            task.add_done_callback(completed)
+        # Cancelling one webhook must not cancel another caller's request.
+        return await asyncio.shield(task)
+
+    async def _fetch(self, operation: str, path: str, params: dict[str, Any] | None) -> list[dict]:
         started = monotonic()
         status = None
         try:
@@ -132,132 +164,106 @@ class TdxClient:
         )
         return rows
 
-    async def _route_metadata(self, kind):
-        if kind not in self._routes:
-            path = "InterCity/2011" if kind == "coach" else f"City/{CITY}"
-            routes = await self._get("route_metadata", f"Bus/Route/{path}")
-            metadata = {}
-            for route in routes:
-                for sub in route.get("SubRoutes") or []:
-                    key = route.get("RouteUID"), sub.get("SubRouteUID"), sub.get("Direction")
-                    if None in key:
-                        continue
-                    if kind == "coach" and any(
-                        (entry.get(field) or {}).get("Zh_tw") != "2011"
-                        for entry, field in ((route, "RouteName"), (sub, "SubRouteName"))
-                    ):
-                        continue
-                    # Route endpoints are valid only for the base route, not its branches.
-                    destination = {}
-                    if sub.get("SubRouteName") == route.get("RouteName") and key[2] in (0, 1):
-                        prefix = "Destination" if key[2] == 0 else "Departure"
-                        destination = {
-                            lang: route.get(prefix + "StopName" + suffix)
-                            for lang, suffix in (("Zh_tw", "Zh"), ("En", "En"))
-                        }
-                    metadata[key] = destination
-            self._routes[kind] = metadata
-        return self._routes[kind]
+    async def _route_metadata(self, kind: str) -> dict:
+        try:
+            routes = await self._get("route_metadata", f"Bus/Route/{BUS_PATHS[kind]}")
+        except TransportUnavailable:
+            # City destinations are optional. Coaches need the directory to exclude branches.
+            if kind == "city":
+                return {}
+            raise
+        metadata = {}
+        for route in routes:
+            for sub in route.get("SubRoutes") or []:
+                key = route.get("RouteUID"), sub.get("SubRouteUID"), sub.get("Direction")
+                if None in key:
+                    continue
+                if kind == "coach" and any(
+                    (entry.get(field) or {}).get("Zh_tw") != "2011"
+                    for entry, field in ((route, "RouteName"), (sub, "SubRouteName"))
+                ):
+                    continue
+                # Route endpoints are valid only for the base route, not its branches.
+                destination = {}
+                if sub.get("SubRouteName") == route.get("RouteName") and key[2] in (0, 1):
+                    prefix = "Destination" if key[2] == 0 else "Departure"
+                    destination = {
+                        lang: route.get(prefix + "StopName" + suffix)
+                        for lang, suffix in (("Zh_tw", "Zh"), ("En", "En"))
+                    }
+                metadata[key] = destination
+        return metadata
 
     async def _stops_of_route(self, kind: str) -> list[dict]:
-        if kind not in self._route_stops:
-            path = "InterCity/2011" if kind == "coach" else f"City/{CITY}"
-            routes = await self._get("route_stops", f"Bus/StopOfRoute/{path}")
-            stops = []
-            for route in routes:
-                for sub in route.get("SubRoutes") or [route]:
-                    key = route.get("RouteUID"), sub.get("SubRouteUID"), sub.get("Direction")
-                    if None in key:
-                        continue
-                    for stop in sub.get("Stops") or []:
-                        stops.append(
-                            stop
-                            | {
-                                "RouteUID": key[0],
-                                "SubRouteUID": key[1],
-                                "Direction": key[2],
-                            }
-                        )
-            self._route_stops[kind] = stops
-        return self._route_stops[kind]
+        routes = await self._get("route_stops", f"Bus/StopOfRoute/{BUS_PATHS[kind]}")
+        stops = []
+        for route in routes:
+            for sub in route.get("SubRoutes") or [route]:
+                key = route.get("RouteUID"), sub.get("SubRouteUID"), sub.get("Direction")
+                if None in key:
+                    continue
+                for stop in sub.get("Stops") or []:
+                    stops.append(
+                        stop
+                        | {
+                            "RouteUID": key[0],
+                            "SubRouteUID": key[1],
+                            "Direction": key[2],
+                        }
+                    )
+        return stops
 
     async def bus_arrivals(self, kind: str, route: str, stops: tuple[str, ...]) -> list[dict]:
-        path = "InterCity/2011" if kind == "coach" else f"City/{CITY}"
+        path = BUS_PATHS[kind]
         if kind == "city" and route:
             path += f"/{route}"
         # The stop names come from the built-in menu, never from raw LINE input.
         filter_ = " or ".join(f"StopName/Zh_tw eq '{stop}'" for stop in stops)
-        rows, routes = await asyncio.gather(
-            self._get(
-                kind,
-                f"Bus/EstimatedTimeOfArrival/{path}",
-                {"$filter": filter_} if stops else None,
-            ),
-            self._route_metadata(kind),
-            return_exceptions=True,
-        )
-        if isinstance(rows, BaseException):
-            raise rows
-        if isinstance(routes, TransportUnavailable) and kind == "city":
-            routes = {}
-        if isinstance(routes, BaseException):
-            raise routes
-        route_stops = []
-        if kind == "coach":
-            route_stops = [
-                stop
-                for stop in await self._stops_of_route(kind)
-                if (
-                    stop.get("RouteUID"),
-                    stop.get("SubRouteUID"),
-                    stop.get("Direction"),
+        try:
+            async with asyncio.TaskGroup() as tasks:
+                eta = tasks.create_task(
+                    self._get(
+                        kind,
+                        f"Bus/EstimatedTimeOfArrival/{path}",
+                        {"$filter": filter_} if stops else None,
+                    )
                 )
-                in routes
-                and (not stops or (stop.get("StopName") or {}).get("Zh_tw") in stops)
-            ]
-        stop_metadata = {
-            (stop.get("Direction"), (stop.get("StopName") or {}).get("Zh_tw")): stop
-            for stop in route_stops
-        }
+                directory = tasks.create_task(self._route_metadata(kind))
+                stop_list = (
+                    tasks.create_task(self._stops_of_route(kind)) if kind == "coach" else None
+                )
+        except* TransportUnavailable as errors:
+            raise TransportUnavailable from errors
+
+        routes = directory.result()
+        route_stops = [
+            stop
+            for stop in (stop_list.result() if stop_list else [])
+            if _route_key(stop) in routes and (not stops or _stop_name(stop) in stops)
+        ]
+        stop_metadata = {_stop_key(stop): stop for stop in route_stops}
         result = []
-        for row in rows:
-            if stops and (row.get("StopName") or {}).get("Zh_tw") not in stops:
+        for row in eta.result():
+            if stops and _stop_name(row) not in stops:
                 continue
-            key = row.get("RouteUID"), row.get("SubRouteUID"), row.get("Direction")
+            key = _route_key(row)
             if kind == "coach" and key not in routes:
                 continue
             if route and route != (row.get("RouteName") or {}).get("Zh_tw"):
                 continue
-            metadata = stop_metadata.get(
-                (row.get("Direction"), (row.get("StopName") or {}).get("Zh_tw")),
-                {},
-            )
-            result.append(
-                metadata
-                | row
-                | {"DestinationStopName": row.get("DestinationStopName") or routes.get(key, {})}
-            )
-        if kind == "coach":
-            live_stops = {
-                (
-                    row.get("Direction"),
-                    (row.get("StopName") or {}).get("Zh_tw"),
-                )
-                for row in result
-            }
-            for stop in route_stops:
-                if (
-                    stop.get("Direction"),
-                    (stop.get("StopName") or {}).get("Zh_tw"),
-                ) in live_stops:
-                    continue
-                result.append(stop)
+            metadata = stop_metadata.get(_stop_key(row), {})
+            arrival = metadata | row
+            # ETA may supply only the Chinese name. Keep the English name from StopOfRoute.
+            if metadata:
+                arrival["StopName"] = (metadata.get("StopName") or {}) | (row.get("StopName") or {})
+            arrival["DestinationStopName"] = row.get("DestinationStopName") or routes.get(key, {})
+            result.append(arrival)
+        if route_stops:
+            live_stops = {_stop_key(row) for row in result}
+            result.extend(stop for stop in route_stops if _stop_key(stop) not in live_stops)
         return result
 
     async def bikes(self) -> tuple[list[dict], list[dict]]:
-        cached = self._stations.get(CITY)
-        if cached is not None:
-            return cached, await self._get("bike_live", f"Bike/Availability/City/{CITY}")
         try:
             async with asyncio.TaskGroup() as tasks:
                 stations = tasks.create_task(
@@ -266,5 +272,4 @@ class TdxClient:
                 counts = tasks.create_task(self._get("bike_live", f"Bike/Availability/City/{CITY}"))
         except* TransportUnavailable as errors:
             raise TransportUnavailable from errors
-        self._stations[CITY] = stations.result()
         return stations.result(), counts.result()

@@ -5,8 +5,12 @@ from contextvars import ContextVar
 current_locale = ContextVar("command_locale", default="zh")
 
 
-def ui(zh, en):
-    return en if current_locale.get() == "en" else zh
+def tr(lang: str, zh: str, en: str) -> str:
+    return en if lang == "en" else zh
+
+
+def ui(zh: str, en: str) -> str:
+    return tr(current_locale.get(), zh, en)
 
 
 COPY = {
@@ -65,4 +69,4 @@ COPY = {
 
 
 def message(key, *, lang=None, **values):
-    return COPY[key][(lang or current_locale.get()) == "en"].format(**values)
+    return tr(lang or current_locale.get(), *COPY[key]).format(**values)

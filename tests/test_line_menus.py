@@ -216,6 +216,12 @@ def test_missing_liff_id_fails_dry_run_before_assets(monkeypatch):
     "payload",
     [
         "v=1&a=magic.open&lang=en&lang=zh",
+        "v=1&a=transport.coach&lang=en&stop=mackay",
+        "v=1&a=transport.coach&lang=en&direction=taipei",
+        "v=1&a=transport.bike&lang=zh&stop=nanda",
+        "v=1&a=shuttle.timetable&lang=zh&direction=up",
+        "v=1&a=shuttle.arrivals&lang=en&direction=up&stop=north&limits=3",
+        "v=1&a=shuttle.arrivals&lang=en&direction=up&stop=north&bus_type=main",
         "v=1&a=onboarding.task&lang=en&n=other",
         "v=1&a=map.location&lang=en&query=%FF",
         "v=1&a=map.location&lang=en&query=%xy",

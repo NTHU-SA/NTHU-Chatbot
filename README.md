@@ -57,7 +57,7 @@ LINE 裡測試需要公開 HTTPS 網址與 LINE Developers 設定，詳見
 | [設定指南](docs/configuration.md) | 環境變數、憑證、LINE / LIFF 設定與 Rich Menu |
 | [架構與資料](docs/architecture.md) | 系統資料流、程式分層、身分模型、Firestore 路徑、AI 對話與網頁內文讀取 |
 | [隱私權與資安](docs/privacy-security.md) | 同意與政策版本、資料刪除、登入驗證、瀏覽器與 LLM 防護 |
-| [校園 API](docs/campus-api.md) | NTHU API v2 端點、資料格式、舊 postback 相容與 MCP 工具遷移 |
+| [校園 API](docs/campus-api.md) | NTHU API v2 端點、資料格式、交通快取與按鈕格式與 MCP 工具遷移 |
 | [介面設計](design.md) | 網頁與 LINE Flex 規範、共用主題、預覽與手機端驗收 |
 | [部署與維運](infra/README.md) | staging / prod 資源、LINE / Auth0 環境設定、部署腳本、Secret 與監測 |
 | [Agent 開發指引](AGENTS.md) | Coding agent 應遵守的專案慣例、修改限制與驗證入口 |
