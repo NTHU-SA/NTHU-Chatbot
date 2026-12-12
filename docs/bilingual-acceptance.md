@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | 常用 → 校園交通 | `transport.open` → `transport.shuttle` → `shuttle.stops(direction)` → `shuttle.arrivals(stop,direction)` | 更新同一站、方向和篩選。換站或方向、`shuttle.timetable` 選 `day=current/weekday/weekend`，交通首頁用 `transport.open`。查無班次顯示該時段狀態。 | 未對應站名、班表附註與機關提供的路線資訊。已知站點用固定代碼查原始名稱。 |
 | 校巴 → 公告、兩份路線圖、NTHUMods | `shuttle.notices`、`shuttle.main_map`、`shuttle.nanda_map`，即時追蹤連結為 URI | 公告空結果、公告卡與路線圖末張均可用 `transport.shuttle` 返回 | 事務組文章標題、日期與連結、官方圖檔內文字、外部追蹤網頁。 |
-| 交通 → 新竹市公車 | `transport.city(stop,direction,route)`。選路線用 `choose=1`，分頁另帶 `page` | 無 TDX 時提供備援路線。有即時資料時先套方向，再列路線。更新保留站牌、路線與方向，返回站牌選單。 | TDX 路線名、目的地與官方追蹤連結，來源提供英文時使用其英文。 |
+| 交通 → 新竹市公車 | `transport.city(stop)` | 先選站，再一次顯示該站全部路線與方向。更新保留站牌，返回站牌選單；路線與方向列可開啟新竹通對應頁面。 | TDX 路線名、目的地與官方追蹤連結，來源提供英文時使用其英文。 |
 | 交通 → 豪泰 2011、YouBike | `transport.coach(direction)`、`transport.bike` | 豪泰左右滑動查看兩個方向，更新沿用當次語言和首張方向，返回 `transport.open`。YouBike 固定顯示四站。檢查無車、停運、過期與零值。 | 公車與自行車資料來源的站名及時間，已知站點使用既有英文顯示名。 |
 | 常用 → 校園公佈欄 | `info.open` → `info.jobs`、`info.arts` | 結果與空結果有 `info.open` 返回 | 公告板及文章標題、日期、原文 URI。有英文標題欄位時優先顯示。 |
 | 常用 → 校務資訊 | `affair.open` → 課程、助學、社團、南大服務的 URI | 可從 LINE 常用再次開啟，四個原生連結標籤跟隨語言 | 外部網站內容及網站自己的語言選擇。 |

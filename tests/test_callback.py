@@ -562,9 +562,14 @@ def test_registered_features_round_trip_with_the_real_dispatcher(
 
     city = follow(traffic, "transport.city")
     city_stop = follow(city, "transport.city", stop="nanda")
-    routes = follow(city_stop, "transport.city", choose="1")
-    city_results = follow(routes, "transport.city", route="83")
-    follow(city_results, "transport.city", route="83", direction="0")
+    city_results = follow(city_stop, "transport.city", stop="nanda")
+    back = next(
+        item
+        for item in response_actions([entry.to_dict() for entry in city_results])
+        if decode(item["data"]).action == "transport.city" and not decode(item["data"]).params
+    )
+    city = tap(back["data"])
+    follow(city, "transport.open")
     for key in ("transport.coach", "transport.bike"):
         results = follow(traffic, key)
         follow(results, "transport.open")

@@ -66,7 +66,6 @@ SHUTTLE_QUERY = SHUTTLE_FILTERS | {
     "stop_name": NAME,
 }
 PAGE = "[1-9][0-9]{0,3}"
-CITY_ROUTE = r"[0-9A-Za-zÀ-ž\u3400-\u9fff-]{1,15}"
 TASK = "bus|library|dining"
 PARAMS = {
     "library.news": {"type": "news|eresources|exhibit|branches", "page": PAGE},
@@ -74,13 +73,7 @@ PARAMS = {
     "dining.building": {"building_name": NAME},
     "dining.directory": {"page": PAGE},
     "dining.weekend": {"schedule": "saturday|sunday|weekday|today"},
-    "transport.city": {
-        "direction": "all|0|1",
-        "route": CITY_ROUTE,
-        "stop": "|".join(CITY_STOPS),
-        "choose": "1",
-        "page": PAGE,
-    },
+    "transport.city": {"stop": "|".join(CITY_STOPS)},
     "transport.coach": {"direction": "0|1"},
     "transport.shuttle": SHUTTLE_FILTERS,
     "shuttle.stops": SHUTTLE_FILTERS | {"direction": SHUTTLE_DIRECTION},
@@ -120,10 +113,6 @@ def _validate(action, lang, params):
         or not REQUIRED.get(action, set()) <= params.keys()
     ):
         raise ValueError("invalid parameters")
-    if action == "transport.city" and (
-        params and "stop" not in params or "page" in params and params.get("choose") != "1"
-    ):
-        raise ValueError("missing stop or route picker")
     if action in {"shuttle.arrivals", "shuttle.timetable"} and ("stop" in params) == (
         "stop_name" in params
     ):

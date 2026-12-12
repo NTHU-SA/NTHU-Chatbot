@@ -63,6 +63,8 @@ def bus_view(row: dict, lang: str, kind: str, now: datetime) -> dict:
         primary = tr(lang, *STATUS[status])
     return {
         "key": (row.get("SubRouteUID") or route_name, direction),
+        "route_id": (route.get("Zh_tw") or (row.get("RouteName") or {}).get("Zh_tw") or route_name),
+        "direction": direction,
         "title": route_name,
         "heading": heading,
         "primary": primary,
