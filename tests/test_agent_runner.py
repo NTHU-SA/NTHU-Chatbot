@@ -122,11 +122,12 @@ async def test_mcp_tool_titles_are_forwarded_and_persisted(title, annotation_tit
     assert saved.title == expected
 
 
-async def test_multiple_mcp_servers_are_connected_independently():
+async def test_multiple_mcp_servers_retry_failures_after_cooldown():
     runner = AgentRunner(make_settings())
     nthu_tool = Tool(name="search_campus", inputSchema={"type": "object"})
     chumei_tool = Tool(name="search_events", inputSchema={"type": "object"})
     with (
+        patch.object(agent_runner.time, "monotonic", return_value=100.0),
         patch.object(runner._mcp, "connect", AsyncMock()),
         patch.object(runner._mcp, "list_tools", AsyncMock(return_value=[nthu_tool])),
         patch.object(
@@ -142,8 +143,27 @@ async def test_multiple_mcp_servers_are_connected_independently():
     assert runner._connected_mcps == {"nthu-data"}
     assert runner._agent.mcp_servers == [runner._mcp]
 
+    retry_connect = AsyncMock()
     with (
-        patch.object(runner._chumei_mcp, "connect", AsyncMock()),
+        patch.object(
+            agent_runner.time,
+            "monotonic",
+            return_value=100.0 + agent_runner.MCP_CONNECT_RETRY_COOLDOWN_SECONDS - 0.1,
+        ),
+        patch.object(runner._chumei_mcp, "connect", retry_connect),
+    ):
+        await runner._ensure_connected()
+
+    retry_connect.assert_not_awaited()
+    assert runner._connected_mcps == {"nthu-data"}
+
+    with (
+        patch.object(
+            agent_runner.time,
+            "monotonic",
+            return_value=100.0 + agent_runner.MCP_CONNECT_RETRY_COOLDOWN_SECONDS,
+        ),
+        patch.object(runner._chumei_mcp, "connect", retry_connect),
         patch.object(
             runner._chumei_mcp,
             "list_tools",
@@ -152,6 +172,7 @@ async def test_multiple_mcp_servers_are_connected_independently():
     ):
         await runner._ensure_connected()
 
+    retry_connect.assert_awaited_once_with()
     assert runner._connected_mcps == {"nthu-data", "chumei"}
     assert runner._agent.mcp_servers == [runner._mcp, runner._chumei_mcp]
 

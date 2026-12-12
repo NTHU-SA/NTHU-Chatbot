@@ -65,6 +65,7 @@ MAX_SUGGESTION_CHARS = 30
 PLACEHOLDER_MARKERS = ("請輸入", "輸入", "其他", "自行", "自訂", "告訴我", "…", "...", "?", "？")
 TRUNCATION_NOTE = "\n\n[結果過長已截斷；如需更多請縮小查詢範圍（例如減少 limit 或加 keyword）]"
 MCP_UNAVAILABLE_MESSAGE = "校園資料服務暫時無法連線，本汪晚點再幫你查，請稍後再試。"
+MCP_CONNECT_RETRY_COOLDOWN_SECONDS = 60.0
 
 # MCP 結果快取秒數（依工具；結果與使用者無關，跨使用者共用）。
 # 校園公車即時資料不快取；沒有列出的工具也不快取。
@@ -264,6 +265,7 @@ class AgentRunner:
         self._settings = settings
         self._connected = False
         self._connected_mcps: set[str] = set()
+        self._mcp_retry_after: dict[str, float] = {}
         self._mcp_lock = asyncio.Lock()
         self._tool_titles: dict[str, str] = {
             WEB_SEARCH: WEB_SEARCH_TITLE,
@@ -366,7 +368,7 @@ class AgentRunner:
         連線 MCP servers。
 
         失敗只記錄不拋出，避免任一校園資料服務掛掉時整個服務（含 webhook 指令）起不來；
-        之後每次 `stream()` 會再嘗試連線。
+        之後每次 `stream()` 仍會檢查連線，失敗的 server 依冷卻時間重試。
         """
         try:
             await self._ensure_connected()
@@ -374,6 +376,7 @@ class AgentRunner:
             logger.error("MCP connect failed at startup: {}", type(error).__name__)
 
     async def stop(self) -> None:
+        self._mcp_retry_after.clear()
         if not self._connected:
             return
         self._connected = False
@@ -404,6 +407,7 @@ class AgentRunner:
                 (name, server)
                 for name, server in self._mcp_servers
                 if name not in self._connected_mcps
+                and time.monotonic() >= self._mcp_retry_after.get(name, 0.0)
             ]
             results = await asyncio.gather(
                 *(connect_one(name, server) for name, server in pending),
@@ -411,6 +415,9 @@ class AgentRunner:
             )
             for (name, server), result in zip(pending, results, strict=True):
                 if isinstance(result, BaseException):
+                    self._mcp_retry_after[name] = (
+                        time.monotonic() + MCP_CONNECT_RETRY_COOLDOWN_SECONDS
+                    )
                     logger.error("MCP connect failed ({}): {}", name, type(result).__name__)
                     try:
                         await server.cleanup()
@@ -419,6 +426,7 @@ class AgentRunner:
                     continue
                 connected_name, tool_count = result
                 self._connected_mcps.add(connected_name)
+                self._mcp_retry_after.pop(connected_name, None)
                 logger.info("MCP connected ({}): {} tools available", connected_name, tool_count)
 
             self._connected = bool(self._connected_mcps)
