@@ -502,16 +502,18 @@ async def test_stop_selection_stays_a_quick_reply_only():
     同一份清單出現兩次太吵 —— 這一步刻意只留 Quick Reply（LINE 電腦版也會顯示）。
     """
     stops = [{"name": "北校門口"}, {"name": "教育學院大樓&南門停車場"}]
+    original = copy.deepcopy(stops)
     with patch.object(bus.nthuapi, "get", new=AsyncMock(return_value=stops)):
         messages = await bus.select_stops(SimpleNamespace(params={"direction": "down"}))
     assert len(messages) == 1
     assert messages[0].type == "text"
     assert [item.action.data for item in messages[0].quick_reply.items] == [
-        encode("shuttle.arrivals", "zh", direction="down", stop="north"),
         encode("shuttle.arrivals", "zh", direction="down", stop="south"),
+        encode("shuttle.arrivals", "zh", direction="down", stop="north"),
         encode("transport.shuttle", "zh"),
         encode("transport.open", "zh"),
     ]
+    assert stops == original
 
 
 @pytest.mark.parametrize(

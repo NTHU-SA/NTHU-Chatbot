@@ -245,8 +245,12 @@ async def select_stops(event):
             )
         ]
 
+    ordered_stops = list(stops_data[:11])
+    if direction == "down":
+        ordered_stops.reverse()
+
     quick_reply_items = []
-    for stop in stops_data[:11]:
+    for stop in ordered_stops:
         stop_name = stop["name"]
         label = short_stop(stop_name, lang)
         quick_reply_items.append(
