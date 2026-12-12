@@ -34,7 +34,7 @@ FastAPI 後端、原生 JS / LIFF 前端、OpenAI Agents SDK、NTHU Data MCP 與
 - 憑證只從環境變數讀取；本機 `.env`、`frontend/config.json`、金鑰與真實 token 不得提交。雲端用 Secret Manager 與服務帳號 ADC，不新增服務帳號金鑰檔。
 - 所有資料、限流與每日額度只認內部 `userId`，不可改用 LINE ID 或 Auth0 `sub` 當資料主鍵；不得靠 email、名稱或學號自動合併帳號。
 - LINE 與 Auth0 使用各自驗證過的 token。未知 provider 與無效 token 回 401；讀取對話須檢查擁有者，不向前端洩漏內部身分或分析欄位。
-- AI 對話須由後端強制同意目前政策版本；同一輪讀過外部資料後禁止個人化寫入。保留工具呼叫、逾時、輸出長度與每日用量限制，公車即時資料不快取。
+- AI 對話須由後端強制同意目前政策版本；同一輪讀過外部資料後禁止個人化寫入。保留工具呼叫、逾時、輸出長度與每日用量限制。
 - `visit_webpage` 固定只讀清大公開 HTTPS 網頁，不隨 `WEB_SEARCH_DOMAINS` 放寬。保留重新導向與公開 IP 驗證、連線 IP 固定、TLS 驗證、未壓縮回應檢查，以及下載／解析上限與獨立解析程序的逾時清理；呼叫仍計入外部工具額度並阻擋本輪個人化寫入。
 - 保留刪除流程的 `deleting` / `deleted` 狀態、重試清理與當日額度 carryover，避免並行寫入留下資料或刪除帳號重置額度。
 - log 不記訊息內容、token 或任何 ID；例外只記型別名稱。不可讓 Firestore rules 開放瀏覽器直接存取，亦不可放寬 CORS / CSP 以繞過設定問題。

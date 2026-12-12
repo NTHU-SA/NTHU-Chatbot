@@ -66,7 +66,7 @@ TRUNCATION_NOTE = "\n\n[結果過長已截斷；如需更多請縮小查詢範�
 MCP_UNAVAILABLE_MESSAGE = "校園資料服務暫時無法連線，本汪晚點再幫你查，請稍後再試。"
 
 # MCP 結果快取秒數（依工具；結果與使用者無關，跨使用者共用）。
-# 公車即時資料不快取；沒有列出的工具也不快取。
+# 校園公車即時資料不快取；沒有列出的工具也不快取。
 MCP_CACHE_TTL = {
     "get_announcements": 300,
     "get_newsletters": 600,
