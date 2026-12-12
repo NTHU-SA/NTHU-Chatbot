@@ -620,12 +620,12 @@ def _footer_styles(message: dict) -> list[str]:
 
 
 async def test_back_looks_the_same_on_every_transport_card():
-    """返回 之前在只有它一顆的卡上是實心，旁邊多一顆就變淺色。"""
+    """非主要的返回與外部連結都沿用白底一般按鈕。"""
     timetable, _ = await command("@公車/校巴班表")
     stops, _ = await command("@公車/交通市公車")
     assert _footer_styles(timetable) == [FLEX_THEME["colors"]["surface"]]
     assert _footer_styles(stops) == [
-        FLEX_THEME["colors"]["external"],
+        FLEX_THEME["colors"]["surface"],
         FLEX_THEME["colors"]["surface"],
     ]
 
@@ -637,6 +637,7 @@ async def test_the_official_site_is_not_the_main_action():
     labels = [item["action"]["label"] for item in footer]
     assert labels == ["官方動態", "返回"]
     assert footer[0]["action"]["uri"] == "https://id.hccg.gov.tw/BusStatus"
+    assert footer[0]["contents"][0]["text"] == "官方動態 ↗"
     assert "https://id.hccg.gov.tw/BusStatus" in content
     assert FLEX_THEME["colors"]["brand"] not in _footer_styles(stops)
 

@@ -72,7 +72,7 @@ def test_python_cards_use_shared_theme_and_round_trip(message):
     assert FlexContainer.from_dict(card).to_dict() == card
     for component in card.get("footer", {}).get("contents", []):
         assert component["type"] == "box" and component["action"]
-        assert component["backgroundColor"] in {COLORS[k] for k in ("brand", "surface", "external")}
+        assert component["backgroundColor"] in {COLORS["brand"], COLORS["surface"]}
 
 
 def test_friend_links_use_supplied_account_and_percent_encoded_share_text():
@@ -251,3 +251,14 @@ def test_compact_buttons_grow_with_their_labels():
     card = bubble("標題", [], [action])
     assert card["header"]["contents"][0]["size"] == "md"
     assert card["footer"]["contents"][0] == row
+
+
+def test_external_link_uses_standard_button_surface_and_marker():
+    action = {"type": "uri", "label": "官方網站", "uri": "https://www.nthu.edu.tw/"}
+
+    row = button(action)
+
+    assert row["backgroundColor"] == COLORS["surface"]
+    assert row["contents"][0]["text"] == "官方網站 ↗"
+    assert row["contents"][0]["color"] == COLORS["text"]
+    assert row["action"] == action
