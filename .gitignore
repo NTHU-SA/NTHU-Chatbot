@@ -1,5 +1,6 @@
 # Credentials
 serviceAccountKey.json
+.rich-menu/
 
 # History files
 .history/

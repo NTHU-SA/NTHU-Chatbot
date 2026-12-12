@@ -1,10 +1,14 @@
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
 
 from scripts import rich_menu
 from src.app.handlers.command_handler import command_handler
-from src.app.handlers.postbacks import decode
+from src.app.handlers.postbacks import DecodedPostback, decode, encode
 
 
 async def test_english_library_pagination_and_cache(monkeypatch):
@@ -43,7 +47,19 @@ async def test_english_library_pagination_and_cache(monkeypatch):
     assert (await run(back["data"]))[0] == en
 
 
-def test_all_rich_menu_aliases_and_matching_slots():
+@pytest.fixture
+def menu_config(monkeypatch, tmp_path):
+    monkeypatch.setattr(rich_menu, "LIFF_ID", "test-liff")
+    monkeypatch.setattr(rich_menu, "JOURNAL_DIRECTORY", tmp_path)
+    monkeypatch.setattr(
+        rich_menu,
+        "rich_menu_list",
+        [rich_menu.menu(page, lang) for lang in ("zh", "en") for page in rich_menu.PAGES],
+    )
+    monkeypatch.setattr(rich_menu.configuration, "access_token", "test")
+
+
+def test_all_rich_menu_aliases_and_matching_slots(menu_config):
     rich_menu.validate()
     menus = {m["richmenu_alias"]: m["richmenu_content"] for m in rich_menu.rich_menu_list}
     for page in ("main", "more"):
@@ -56,19 +72,14 @@ def test_all_rich_menu_aliases_and_matching_slots():
                     target = rich_menu.alias(("main", "more", page)[i], other if i == 2 else lang)
                     assert slot.action.rich_menu_alias_id == target
             elif c.action.type == "postback":
-                assert decode(c.action.data).replace("lang=zh", "lang=en") == decode(e.action.data)
+                assert replace(decode(c.action.data), lang="en") == decode(e.action.data)
             else:
                 assert e.action.type == c.action.type == "uri"
+                assert parse_qs(urlsplit(e.action.uri).query) == {"lang": ["en"]}
+                assert parse_qs(urlsplit(c.action.uri).query) == {"lang": ["zh"]}
 
 
-def test_migration_uploads_before_alias_cutover_and_can_restore(tmp_path, monkeypatch):
-    monkeypatch.setattr(rich_menu, "LIFF_ID", "test-liff")
-    monkeypatch.setattr(
-        rich_menu,
-        "rich_menu_list",
-        [rich_menu.menu(page, lang) for lang in ("zh", "en") for page in rich_menu.PAGES],
-    )
-    monkeypatch.setattr(rich_menu.configuration, "access_token", "test")
+def test_migration_uploads_before_alias_cutover_and_can_restore(tmp_path, menu_config):
     api = Mock()
     blob = Mock()
     sequence = Mock()
@@ -87,13 +98,19 @@ def test_migration_uploads_before_alias_cutover_and_can_restore(tmp_path, monkey
             rich_menu, "snapshot", side_effect=[old, {"aliases": new, "default": new["menu-main"]}]
         ),
     ):
-        rich_menu.set_rich_menu(journal)
+        rich_menu.set_rich_menu(journal.name)
         calls = [c[0] for c in sequence.mock_calls]
         assert max(i for i, c in enumerate(calls) if c == "blob.set_rich_menu_image") < calls.index(
             "api.update_rich_menu_alias"
         )
-        assert json.loads(journal.read_text()) == {"before": old, "new": new}
-        rich_menu.set_rich_menu(journal, rollback=True)
+        record = json.loads(journal.read_text())
+        assert record["before"] == old and record["new"] == new
+        assert record["uploaded"] == list(aliases)
+        assert all(
+            call.args[0].name == f"{key}:{record['migration']}"
+            for key, call in zip(aliases, api.create_rich_menu.call_args_list, strict=True)
+        )
+        rich_menu.set_rich_menu(journal.name, rollback=True)
     api.set_default_rich_menu.assert_called_with("old")
     assert api.delete_rich_menu_alias.call_count == 3
     api.delete_rich_menu.assert_not_called()
@@ -112,5 +129,105 @@ async def test_module_errors_and_magic_loop_keep_english(monkeypatch):
     story = (await run(decode("v=1&a=magic.story&lang=en")))[0]
     assert all(not "\u4e00" <= ch <= "\u9fff" for ch in story.text)
     again, back = story.quick_reply.items
-    assert decode(again.action.data) == "@神奇海螺/笑一下 lang=en"
+    assert decode(again.action.data) == DecodedPostback("magic.story", "en", {})
     assert (await run(decode(back.action.data)))[0].alt_text == "Magic Conch"
+
+
+@pytest.mark.parametrize("fail_at", ["create", "upload", "switch"])
+def test_partial_migration_journal_rolls_back_and_allows_new_attempt(
+    tmp_path, menu_config, fail_at
+):
+    api, blob = Mock(), Mock()
+    journal = tmp_path / "interrupted.json"
+    aliases = {
+        item["richmenu_alias"]: f"old-{index}"
+        for index, item in enumerate(rich_menu.rich_menu_list)
+    }
+    before = {"aliases": aliases.copy(), "default": "old-default"}
+    created = []
+
+    def create(request):
+        menu = SimpleNamespace(name=request.name, rich_menu_id=f"new-{len(created)}")
+        created.append(menu)
+        if fail_at == "create" and len(created) == 2:
+            raise TimeoutError
+        return menu
+
+    def upload(*_args, **_kwargs):
+        if fail_at == "upload" and len(created) == 2:
+            raise TimeoutError
+
+    def point(_api, key, previous, target):
+        assert aliases[key] == previous
+        aliases[key] = target
+        # LINE applied the change, but the updater never got the response.
+        if fail_at == "switch" and key == "menu-more" and target.startswith("new-"):
+            raise TimeoutError
+
+    api.create_rich_menu.side_effect = create
+    api.get_rich_menu_list.side_effect = lambda: SimpleNamespace(
+        richmenus=[*created, SimpleNamespace(name="menu-main", rich_menu_id="existing")]
+    )
+    blob.set_rich_menu_image.side_effect = upload
+    with (
+        patch.object(rich_menu, "MessagingApi", return_value=api),
+        patch.object(rich_menu, "MessagingApiBlob", return_value=blob),
+        patch.object(
+            rich_menu,
+            "snapshot",
+            side_effect=lambda _: {"aliases": aliases.copy(), "default": "old-default"},
+        ),
+        patch.object(rich_menu, "point", side_effect=point),
+    ):
+        with pytest.raises(TimeoutError):
+            rich_menu.set_rich_menu(journal.name)
+        partial = json.loads(journal.read_text())
+        assert partial["before"] == before
+        if fail_at == "upload":
+            assert partial["new"]["menu-more"] == "new-1"
+            assert partial["uploaded"] == ["menu-main"]
+        with pytest.raises(FileExistsError):
+            rich_menu.set_rich_menu(journal.name)
+        rich_menu.set_rich_menu(journal.name, rollback=True)
+        rich_menu.set_rich_menu(journal.name, rollback=True)
+        assert aliases == before["aliases"]
+        ids = json.loads(journal.read_text())["new"]
+        assert ids["menu-more"] == "new-1" and "existing" not in ids.values()
+        api.delete_rich_menu.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "journal",
+    ["../rollback.json", "nested/rollback.json", "/tmp/rollback.json", "rollback.txt", "."],
+)
+def test_journal_path_rejects_paths_outside_journal_directory(menu_config, journal):
+    with pytest.raises(ValueError, match=r"Journal must be a \.json filename"):
+        rich_menu.journal_path(journal)
+
+
+def test_missing_liff_id_fails_dry_run_before_assets(monkeypatch):
+    monkeypatch.setattr(rich_menu, "LIFF_ID", "")
+    monkeypatch.setattr(rich_menu, "rich_menu_list", [None])
+    with pytest.raises(ValueError, match="LIFF_ID"):
+        rich_menu.validate()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "v=1&a=magic.open&lang=en&lang=zh",
+        "v=1&a=onboarding.task&lang=en&n=other",
+        "v=1&a=map.location&lang=en&query=%FF",
+        "v=1&a=map.location&lang=en&query=%xy",
+        "v=1&a=map.location&lang=en&query=" + "x" * 300,
+        "v=1&a=shuttle.arrivals&lang=en&direction=up&stop=north&stop_name=NTHU",
+    ],
+)
+def test_invalid_or_overlength_postbacks(payload):
+    with pytest.raises(ValueError):
+        decode(payload)
+
+
+def test_percent_encoding_round_trips_unicode_even_with_long_labels():
+    name = "實驗室🧪 & 組別=3+4 " * 5
+    assert decode(encode("map.location", "en", query=name)).params == {"query": name}

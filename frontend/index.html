@@ -24,65 +24,72 @@
     <symbol id="icon-paw" viewBox="0 0 64 64"><ellipse cx="15" cy="24" rx="5" ry="7" transform="rotate(-25 15 24)"/><ellipse cx="26" cy="16" rx="5" ry="7" transform="rotate(-10 26 16)"/><ellipse cx="39" cy="16" rx="5" ry="7" transform="rotate(10 39 16)"/><ellipse cx="50" cy="24" rx="5" ry="7" transform="rotate(25 50 24)"/><path d="M19 39c4-4 6-12 13-12s9 8 13 12c8 9 2 17-5 14-5-2-11-2-16 0-7 3-13-5-5-14Z"/></symbol>
   </svg>
   <div id="app" class="app">
-    <a class="skip-link" href="#input">跳到輸入問題</a>
+    <a class="skip-link" href="#input"><span data-i18n="skip_input">跳到輸入問題</span></a>
     <header class="topbar">
-      <button id="menuBtn" class="icon-btn" type="button" aria-label="開啟對話列表" title="開啟對話列表" aria-controls="sidebar" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#icon-menu"/></svg></button>
+      <button id="menuBtn" class="icon-btn" type="button" aria-label="開啟對話列表" data-i18n-aria="open_conversations" title="開啟對話列表" data-i18n-title="open_conversations" aria-controls="sidebar" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#icon-menu"/></svg></button>
       <div class="title-group">
-        <h1 id="sessionTitle" class="title">清華校園情報員</h1>
-        <p class="title-caption">清華校園情報員</p>
+        <h1 id="sessionTitle" class="title" data-i18n="page_title">清華校園情報員</h1>
+        <p class="title-caption"><span data-i18n="page_title">清華校園情報員</span></p>
       </div>
-      <button id="newBtn" class="icon-btn" type="button" aria-label="新對話" title="新對話"><svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg></button>
+      <button id="newBtn" class="icon-btn" type="button" aria-label="新對話" data-i18n-aria="new_chat" title="新對話" data-i18n-title="new_chat"><svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg></button>
     </header>
 
-    <aside id="sidebar" class="sidebar" aria-label="對話列表" aria-hidden="true" inert>
+    <aside id="sidebar" class="sidebar" aria-label="對話列表" data-i18n-aria="conversations" aria-hidden="true" inert>
       <div class="sidebar-head">
-        <span>我的對話</span>
-        <button id="closeSidebar" class="icon-btn" type="button" aria-label="關閉對話列表" title="關閉對話列表"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+        <span><span data-i18n="my_chats">我的對話</span></span>
+        <button id="closeSidebar" class="icon-btn" type="button" aria-label="關閉對話列表" data-i18n-aria="close_conversations" title="關閉對話列表" data-i18n-title="close_conversations"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
       </div>
       <ul id="sessionList" class="session-list"></ul>
-      <p class="sidebar-note">最多保留 50 則對話；新增對話時，最久未更新的對話會被自動刪除。</p>
+      <p class="sidebar-note"><span data-i18n="chat_limit">最多保留 50 則對話；新增對話時，最久未更新的對話會被自動刪除。</span></p>
       <div class="sidebar-theme">
-        <span id="themeLabel">外觀</span>
+        <span id="themeLabel"><span data-i18n="appearance">外觀</span></span>
         <div class="theme-options" role="group" aria-labelledby="themeLabel" aria-describedby="themeStatus">
-          <button class="icon-btn theme-btn" type="button" data-theme-preference="system" aria-label="跟隨系統" title="跟隨系統" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#icon-system"/></svg></button>
-          <button class="icon-btn theme-btn" type="button" data-theme-preference="light" aria-label="淺色" title="淺色" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-sun"/></svg></button>
-          <button class="icon-btn theme-btn" type="button" data-theme-preference="dark" aria-label="深色" title="深色" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-moon"/></svg></button>
+          <button class="icon-btn theme-btn" type="button" data-theme-preference="system" aria-label="跟隨系統" data-i18n-aria="theme_system" title="跟隨系統" data-i18n-title="theme_system" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#icon-system"/></svg></button>
+          <button class="icon-btn theme-btn" type="button" data-theme-preference="light" aria-label="淺色" data-i18n-aria="theme_light" title="淺色" data-i18n-title="theme_light" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-sun"/></svg></button>
+          <button class="icon-btn theme-btn" type="button" data-theme-preference="dark" aria-label="深色" data-i18n-aria="theme_dark" title="深色" data-i18n-title="theme_dark" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-moon"/></svg></button>
         </div>
-        <p id="themeStatus" class="theme-status" role="status" hidden></p>
+        <p id="themeStatus" data-i18n="theme_storage_error" class="theme-status" role="status" hidden></p>
       </div>
-      <div class="sidebar-section" aria-label="隱私權與資料">
-        <button id="profileBtn" class="side-link" type="button">我的資料（稱呼、系所、記住的事）</button>
-        <a class="side-link" href="./privacy.html" target="_blank" rel="noopener">隱私權政策</a>
-        <button id="deleteDataBtn" class="side-link danger" type="button">刪除我的所有資料</button>
-        <button id="logoutBtn" class="side-link" type="button" hidden>登出</button>
+      <div class="sidebar-theme">
+        <label for="languageSelect" data-i18n="language">語言</label>
+        <select class="language-select" id="languageSelect">
+          <option value="zh" lang="zh-Hant">繁體中文</option>
+          <option value="en" lang="en">English</option>
+        </select>
+      </div>
+      <div class="sidebar-section" aria-label="隱私權與資料" data-i18n-aria="privacy_data">
+        <button id="profileBtn" class="side-link" type="button"><span data-i18n="my_profile">我的資料（稱呼、系所、記住的事）</span></button>
+        <a class="side-link" data-policy-link href="./privacy.html" target="_blank" rel="noopener"><span data-i18n="policy">隱私權政策</span></a>
+        <button id="deleteDataBtn" class="side-link danger" type="button"><span data-i18n="delete_data">刪除我的所有資料</span></button>
+        <button id="logoutBtn" class="side-link" type="button" hidden><span data-i18n="logout">登出</span></button>
       </div>
       <div id="userBox" class="user-box"></div>
     </aside>
     <div id="backdrop" class="backdrop" hidden></div>
 
     <main id="messages" class="messages" aria-live="polite" aria-busy="false">
-      <div id="loadingMsgs" class="loading-msgs" hidden aria-label="載入對話中">
+      <div id="loadingMsgs" class="loading-msgs" hidden aria-label="載入對話中" data-i18n-aria="loading_chat">
         <div class="skeleton"></div><div class="skeleton short"></div><div class="skeleton"></div>
       </div>
       <div id="empty" class="empty">
         <div class="empty-mark" aria-hidden="true"><svg><use href="#icon-paw"/></svg></div>
-        <h2 class="empty-title">汪！想查什麼？ฅ'ω'ฅ</h2>
+        <h2 class="empty-title"><span data-i18n="empty_chat">汪！想查什麼？ฅ'ω'ฅ</span></h2>
         <div class="chips">
-          <button class="chip" type="button" data-q="下一班往南大的公車幾點？"><svg class="icon" aria-hidden="true"><use href="#icon-bus"/></svg>往南大的公車</button>
-          <button class="chip" type="button" data-q="現在有哪些餐廳開著？"><svg class="icon" aria-hidden="true"><use href="#icon-dining"/></svg>現在開的餐廳</button>
-          <button class="chip" type="button" data-q="總圖現在還有討論室嗎？"><svg class="icon" aria-hidden="true"><use href="#icon-book"/></svg>總圖討論室</button>
-          <button class="chip" type="button" data-q="幫我找資工系的機器學習課程"><svg class="icon" aria-hidden="true"><use href="#icon-course"/></svg>找課程</button>
+          <button class="chip" type="button" data-q="下一班往南大的公車幾點？" data-i18n-question="q_bus"><svg class="icon" aria-hidden="true"><use href="#icon-bus"/></svg><span data-i18n="chip_bus">往南大的公車</span></button>
+          <button class="chip" type="button" data-q="現在有哪些餐廳開著？" data-i18n-question="q_dining"><svg class="icon" aria-hidden="true"><use href="#icon-dining"/></svg><span data-i18n="chip_dining">現在開的餐廳</span></button>
+          <button class="chip" type="button" data-q="總圖現在還有討論室嗎？" data-i18n-question="q_library"><svg class="icon" aria-hidden="true"><use href="#icon-book"/></svg><span data-i18n="chip_library">總圖討論室</span></button>
+          <button class="chip" type="button" data-q="幫我找資工系的機器學習課程" data-i18n-question="q_courses"><svg class="icon" aria-hidden="true"><use href="#icon-course"/></svg><span data-i18n="chip_courses">找課程</span></button>
         </div>
       </div>
     </main>
 
-    <button id="scrollBtn" class="scroll-btn" type="button" aria-label="回到最新訊息" hidden><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg>最新</button>
+    <button id="scrollBtn" class="scroll-btn" type="button" aria-label="回到最新訊息" data-i18n-aria="jump_latest" hidden><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg><span data-i18n="latest">最新</span></button>
     <footer id="composerDock" class="composer-dock">
-      <p id="aiNotice" class="composer-note">AI 的回覆可能會出錯，若有任何疑問歡迎聯繫開發者</p>
+      <p id="aiNotice" class="composer-note"><span data-i18n="ai_notice">AI 的回覆可能會出錯，若有任何疑問歡迎聯繫開發者</span></p>
       <form id="composer" class="composer">
-        <label class="sr-only" for="input">輸入問題</label>
-        <textarea id="input" rows="1" placeholder="輸入問題…" aria-describedby="aiNotice" maxlength="2000" autocomplete="off" enterkeyhint="send"></textarea>
-        <button id="sendBtn" class="send-btn" type="submit" aria-label="送出" title="送出" disabled><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></button>
+        <label class="sr-only" for="input"><span data-i18n="question_label">輸入問題</span></label>
+        <textarea id="input" rows="1" placeholder="輸入問題…" data-i18n-placeholder="question_hint" aria-describedby="aiNotice" maxlength="2000" autocomplete="off" enterkeyhint="send"></textarea>
+        <button id="sendBtn" class="send-btn" type="submit" aria-label="送出" data-i18n-aria="send" title="送出" data-i18n-title="send" disabled><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></button>
       </form>
     </footer>
     <span id="composerStatus" class="sr-only" role="status"></span>
@@ -91,61 +98,61 @@
   <div id="overlay" class="overlay">
     <div class="overlay-card">
       <div class="spinner" aria-hidden="true"></div>
-      <p id="overlayText" role="status">連線中…</p>
-      <button id="overlayRetry" class="btn" type="button" hidden>重試</button>
+      <p id="overlayText" role="status" data-i18n="connecting">連線中…</p>
+      <button id="overlayRetry" class="btn" type="button" hidden><span data-i18n="retry">重試</span></button>
     </div>
   </div>
 
   <div id="consent" class="overlay consent" hidden>
     <section class="consent-card" role="dialog" aria-modal="true" aria-labelledby="consentTitle">
-      <h2 id="consentTitle">開始前，請先看看本汪怎麼處理你的資料</h2>
+      <h2 id="consentTitle"><span data-i18n="consent_title">開始前，請先看看本汪怎麼處理你的資料</span></h2>
       <ul class="consent-points">
-        <li>你的提問會送到 <strong>OpenAI（美國）</strong>產生回答，並查詢清大校園資料服務。</li>
-        <li>對話紀錄存在 <strong>Google Cloud（東京）</strong>，其他使用者看不到；只有維運的學生會成員在除錯或處理申訴必要時才會存取，且會留下紀錄。每人最多保留 50 則對話。</li>
-        <li>我們只保存 LINE 顯示名稱、頭像、使用紀錄，以及你選擇提供的稱呼、系所與要本汪記住的事，不會拿來做廣告或分享給其他人。</li>
-        <li>你可以隨時在側欄刪除你的所有資料。</li>
+        <li><span data-i18n="consent_openai_lead">你的提問會送到 </span><strong data-i18n="consent_openai_name">OpenAI（美國）</strong><span data-i18n="consent_openai_end">產生回答，並查詢清大校園資料服務。</span></li>
+        <li><span data-i18n="consent_cloud_lead">對話紀錄存在 </span><strong data-i18n="consent_cloud_name">Google Cloud（東京）</strong><span data-i18n="consent_cloud_end">，其他使用者看不到；只有維運的學生會成員在除錯或處理申訴必要時才會存取，且會留下紀錄。每人最多保留 50 則對話。</span></li>
+        <li><span data-i18n="consent_records">我們只保存 LINE 顯示名稱、頭像、使用紀錄，以及你選擇提供的稱呼、系所與要本汪記住的事，不會拿來做廣告或分享給其他人。</span></li>
+        <li><span data-i18n="consent_deletion">你可以隨時在側欄刪除你的所有資料。</span></li>
       </ul>
-      <p><a href="./privacy.html" target="_blank" rel="noopener">閱讀完整隱私權政策</a></p>
-      <p id="consentStale" class="consent-note" role="alert" hidden>隱私權政策剛更新，請稍後重新開啟頁面再同意。</p>
-      <button id="consentAccept" class="btn" type="button">我已閱讀並同意</button>
-      <p class="consent-note">不同意的話，仍可以在 LINE 聊天室使用 @ 指令（例如 @公車）。</p>
+      <p><a data-policy-link href="./privacy.html" target="_blank" rel="noopener"><span data-i18n="read_policy">閱讀完整隱私權政策</span></a></p>
+      <p id="consentStale" class="consent-note" role="alert" hidden><span data-i18n="policy_stale">隱私權政策剛更新，請稍後重新開啟頁面再同意。</span></p>
+      <button id="consentAccept" class="btn" type="button"><span data-i18n="accept">我已閱讀並同意</span></button>
+      <p class="consent-note"><span data-i18n="consent_skip">不同意的話，仍可以在 LINE 聊天室使用 @ 指令（例如 @公車）。</span></p>
     </section>
   </div>
 
   <dialog id="profileDlg" class="dialog profile-dialog" aria-labelledby="profileTitle">
     <form id="profileForm" method="dialog" novalidate>
-      <h2 id="profileTitle">我的資料</h2>
-      <p id="profileIntro" class="profile-intro" hidden>想讓本汪怎麼稱呼你？讀哪個系？填了之後本汪查課程、公告會更貼心；不想說也可以直接略過。</p>
+      <h2 id="profileTitle"><span data-i18n="profile">我的資料</span></h2>
+      <p id="profileIntro" class="profile-intro" hidden><span data-i18n="profile_intro">想讓本汪怎麼稱呼你？讀哪個系？填了之後本汪查課程、公告會更貼心；不想說也可以直接略過。</span></p>
       <label class="field">
-        <span>稱呼</span>
-        <input id="nicknameInput" type="text" maxlength="20" autocomplete="nickname" placeholder="例如：小明">
+        <span data-i18n="nickname">稱呼</span>
+        <input id="nicknameInput" type="text" maxlength="20" autocomplete="nickname" placeholder="例如：小明" data-i18n-placeholder="nickname_hint">
       </label>
       <label class="field">
-        <span>系所</span>
-        <input id="departmentInput" type="text" maxlength="40" list="departmentList" autocomplete="off" placeholder="例如：資訊工程學系">
+        <span data-i18n="department">系所</span>
+        <input id="departmentInput" type="text" maxlength="40" list="departmentList" autocomplete="off" placeholder="例如：資訊工程學系" data-i18n-placeholder="department_hint">
         <datalist id="departmentList"></datalist>
       </label>
       <div id="departmentChoices" class="suggestions" hidden></div>
       <p id="profileError" class="field-error" role="alert" hidden></p>
       <section id="memorySection" class="memory-section">
-        <h3>本汪記住的事</h3>
+        <h3><span data-i18n="memories">本汪記住的事</span></h3>
         <ul id="memoryList" class="memory-list"></ul>
-        <p id="memoryEmpty" class="memory-empty">還沒有。聊天時說「記得我住清齋」，本汪就會記下來。</p>
+        <p id="memoryEmpty" class="memory-empty"><span data-i18n="memories_empty">還沒有。聊天時說「記得我住清齋」，本汪就會記下來。</span></p>
       </section>
       <div class="dialog-actions">
-        <button id="profileSkip" value="skip" class="btn ghost" type="submit">略過</button>
-        <button id="profileClose" value="close" class="btn ghost" type="submit">關閉</button>
-        <button id="profileSave" value="save" class="btn" type="submit">儲存</button>
+        <button id="profileSkip" value="skip" class="btn ghost" type="submit"><span data-i18n="skip">略過</span></button>
+        <button id="profileClose" value="close" class="btn ghost" type="submit"><span data-i18n="close">關閉</span></button>
+        <button id="profileSave" value="save" class="btn" type="submit"><span data-i18n="save">儲存</span></button>
       </div>
     </form>
   </dialog>
 
   <dialog id="confirmDlg" class="dialog" aria-labelledby="confirmText">
     <form method="dialog">
-      <p id="confirmText">確定要刪除這個對話嗎？</p>
+      <p id="confirmText"><span data-i18n="confirm_delete_chat">確定要刪除這個對話嗎？</span></p>
       <div class="dialog-actions">
-        <button value="cancel" class="btn ghost" type="submit">取消</button>
-        <button id="confirmOk" value="ok" class="btn danger" type="submit">刪除</button>
+        <button value="cancel" class="btn ghost" type="submit"><span data-i18n="cancel">取消</span></button>
+        <button id="confirmOk" value="ok" class="btn danger" type="submit"><span data-i18n="delete">刪除</span></button>
       </div>
     </form>
   </dialog>

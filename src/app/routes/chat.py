@@ -185,7 +185,10 @@ async def send_message(
     history = history[:-1] if retried else history[-settings.history_window :]
 
     if not await users.consume_daily_quota(user.user_id, settings.daily_message_limit):
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "今日對話額度已用完，明天再來吧。")
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            {"code": "daily_quota", "message": "今日對話額度已用完，明天再來吧。"},
+        )
 
     # 最近活動時間與 LLM 回覆並行寫入，串流結束前收尾
     writes = BackgroundWrites()
@@ -235,10 +238,12 @@ async def send_message(
                     else:
                         yield _sse(event.type, event.data)
         except TimeoutError:
-            yield _sse("error", {"message": "回應逾時，請再試一次。"})
+            yield _sse("error", {"code": "chat_timeout", "message": "回應逾時，請再試一次。"})
         except Exception as error:
             logger.error("Chat stream failed: {}", type(error).__name__)
-            yield _sse("error", {"message": "系統暫時無法回應，請稍後再試。"})
+            yield _sse(
+                "error", {"code": "service_error", "message": "系統暫時無法回應，請稍後再試。"}
+            )
         finally:
             await writes.drain()
 

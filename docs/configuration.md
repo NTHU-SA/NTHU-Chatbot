@@ -59,7 +59,7 @@ staging / prod 各自注入 LIFF ID 與金鑰，不寫進 repo；更換 LIFF app
 
 ## Rich Menu
 
-在 repo 根目錄執行本機計畫，檢查四張 PNG（2500 × 1000）、熱區、功能 payload、LIFF URL 與原生切換 alias。指定目標環境的 `LIFF_ID` 可預覽實際 URL。
+在 repo 根目錄執行本機計畫，檢查四張 PNG（2500 × 1000）、熱區、功能 payload、LIFF URL 與原生切換 alias。先指定目標環境的 `LIFF_ID`，缺少時 dry run 會提早結束。
 
 ```sh
 uv run python -m scripts.rich_menu
@@ -67,11 +67,11 @@ uv run python -m scripts.rich_menu
 
 繁中使用既有 `menu-main`、`menu-more`，英文使用 `menu-main-en`、`menu-more-en`。每個 alias 對應 `data/richmenu/<alias>.png`。切換成功保持靜默；失敗時聊天室提供可讀提示。功能 postback 以 `v=1&a=transport.open&lang=en` 等格式呼叫同一個 dispatcher。語言跟隨該次按鈕操作，未綁定帳號也可使用，歷史按鈕不會變更使用者目前的 Rich Menu。
 
-上線時先發布支援新版 postback 的 webhook，再設定該 LINE 頻道的 `LINE_CHANNEL_ACCESS_TOKEN` 與 `LIFF_ID`，指定全新的本機 journal 路徑。以下兩個指令分別用於套用及必要時回滾：
+上線時先發布相容新舊 postback 的 webhook 與 LIFF 前端，再設定該 LINE 頻道的 `LINE_CHANNEL_ACCESS_TOKEN` 與 `LIFF_ID`，指定全新的 journal 檔名。腳本只接受純檔名，並將檔案限制在 repo 的 `.rich-menu/` 目錄。以下兩個指令分別用於套用及必要時回滾：
 
 ```sh
-uv run python -m scripts.rich_menu --apply /private/path/staging-menu.json
-uv run python -m scripts.rich_menu --rollback /private/path/staging-menu.json
+uv run python -m scripts.rich_menu --apply staging-menu.json
+uv run python -m scripts.rich_menu --rollback staging-menu.json
 ```
 
 腳本先建立四張選單並上傳全部圖檔，記錄先前 aliases、預設及新 ID，才逐一切換 alias，最後設繁中常用為預設。上傳階段失敗時舊入口仍可用；切換中途失敗使用同一份 journal 回滾。保留 journal 與原選單，既有個別綁定仍指向原 ID，可透過原生頁籤切到更新後的 alias。後續需逐批遷移個別綁定並確認完成，才可另行清理舊選單。不同頻道分開保存 journal。
@@ -90,3 +90,5 @@ TDX 請求逾時上限為 5 秒（含取 token，各 HTTP 階段上限 3 秒）�
 YouBike 三站共用一張可借／可還表格，舊單站入口保留。
 若 TDX 未設定、暫時無法連線或已達額度，LINE 卡片仍提供官方連結。
 發布前逐項確認[交通資訊發布檢查](campus-api.md#發布檢查)。
+
+逐功能 payload、手機驗收、半途失敗重試與回滾方式見[雙語驗收](bilingual-acceptance.md)。

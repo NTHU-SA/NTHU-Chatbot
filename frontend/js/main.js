@@ -1,3 +1,5 @@
+import { applyLocale, changeLanguage, errorText, t, takeLanguageChat } from "./locale.js";
+
 /* NTHU campus assistant — chat page (entry point).
  * Served by Firebase Hosting; talks only to our own Cloud Run API. Identity comes
  * from LIFF inside LINE and from Auth0 in other browsers (auth.js); the backend
@@ -18,10 +20,13 @@ import {
 import { updateScrollHint, updateScrollHints } from "./markdown.js";
 
 function bindUi() {
+  document.getElementById("languageSelect").addEventListener("change", (event) => {
+    changeLanguage(event.target.value, state.current);
+  });
   el.menuBtn.addEventListener("click", openSidebar);
   el.closeSidebar.addEventListener("click", closeSidebar);
   el.backdrop.addEventListener("click", closeSidebar);
-  el.newBtn.addEventListener("click", () => createSession());
+  el.newBtn.addEventListener("click", () => createSession().catch(reportError));
   el.profileBtn.addEventListener("click", () => openProfile().catch(reportError));
   el.deleteDataBtn.addEventListener("click", () => deleteAllData().catch(reportError));
   el.logoutBtn.addEventListener("click", () => logout().catch(reportError));
@@ -65,7 +70,7 @@ function bindUi() {
 function reportError(err) {
   if (err.message === "re-login") return;
   console.error(err);
-  showOverlay(`發生錯誤：${err.message}`, true);
+  showOverlay(t("generic_error", { detail: errorText(err) }), true);
 }
 
 // Environment info for the backend's records only (never used for auth). Read from the
@@ -83,14 +88,14 @@ function clientInfo() {
 }
 
 async function boot() {
-  showOverlay("連線中…");
+  showOverlay(t("connecting"));
   try {
     // liff.isInClient() works before liff.init(); see the safe-area note in style.css.
     // Inside the try so a failed LIFF SDK load still shows the error and retry button.
     if (liff.isInClient()) document.documentElement.classList.add("in-line-client");
     // Back from the sign-out after deleting the data: stay signed out until the user asks.
     if (takeDeletedFlag()) {
-      showOverlay("你的資料已全部刪除。按「重試」會重新登入，以新使用者身分開始。", true);
+      showOverlay(t("data_deleted"), true);
       return;
     }
     const cfg = await loadConfig();
@@ -111,7 +116,7 @@ async function boot() {
       img.alt = "";
       el.userBox.append(img);
     }
-    el.userBox.append(document.createTextNode(me.display_name || (line ? "LINE 使用者" : "使用者")));
+    el.userBox.append(document.createTextNode(me.display_name || t(line ? "line_user" : "user")));
 
     // AI chat needs consent to the current privacy policy (the backend enforces it too).
     hideOverlay();
@@ -128,16 +133,20 @@ async function boot() {
     const params = new URLSearchParams(location.search);
     const q = params.get("q");
     const origin = params.get("s");
+    const selectedChat = takeLanguageChat();
     hideOverlay();
     if (q || origin) {
-      history.replaceState(null, "", location.pathname);
       const result = await createSession(q ? q.slice(0, 30) : null, origin);
       if (!result) return;
+      params.delete("q");
+      params.delete("s");
+      const query = params.toString();
+      history.replaceState(null, "", location.pathname + (query ? "?" + query : ""));
       const { session, created } = result;
       // Only send the bubble's question the first time (or if the earlier send never landed).
       if (q && (created || session.message_count === 0)) await send(q);
     } else if (state.sessions.length) {
-      await openSession(state.sessions[0].id);
+      await openSession(state.sessions.find((item) => item.id === selectedChat)?.id ?? state.sessions[0].id);
     } else {
       await createSession();
     }
@@ -145,19 +154,20 @@ async function boot() {
     if (err.message === "re-login") return;
     if (err.code === "account_deleting") {
       // An earlier deletion did not finish; let the user complete it.
-      showOverlay(err.message, true, finishDeletion);
+      showOverlay(errorText(err), true, finishDeletion);
       return;
     }
     if (err.code === "account_deleted") {
       // Deleted moments ago: the same NTHUSA ID can start over after a short wait.
-      showOverlay(err.message, true);
+      showOverlay(errorText(err), true);
       return;
     }
     console.error(err);
-    showOverlay(`無法連線：${err.message}`, true);
+    showOverlay(t("connect_error", { detail: errorText(err) }), true);
   }
 }
 
 el.overlayRetry.addEventListener("click", () => (overlayRetryHandler() || boot)());
+applyLocale();
 bindUi();
 boot();

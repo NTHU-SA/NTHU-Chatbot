@@ -5,7 +5,7 @@ description = "國立清華大學學生會 LINE 校園助理（Messaging API web
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dependencies = [
-    "cachetools>=7.2,<8",
+    "cachetools>=7.2,<9",
     "fastapi>=0.142,<1",
     "google-cloud-firestore>=2.34,<3",
     "httpx>=0.28,<1",
