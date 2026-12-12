@@ -30,6 +30,7 @@ from templates.messages.transport_message import (
     availability_message,
     comparison,
     comparison_carousel,
+    grouped_arrivals,
     transport_card,
     website,
 )
@@ -256,20 +257,14 @@ def bus_view(row: dict, lang: str, kind: str, now: datetime) -> dict:
     }
 
 
-def route_rows(views: list[dict]) -> list[tuple[str, str, str]]:
-    """同一條路線只在它的第一列寫號碼，後面幾列留白。
-
-    截斷之後才留白，所以看得到的第一列一定帶著號碼。留白用半形空白而不是
-    空字串 —— LINE 會以 `must be non-empty text` 退掉空的 text。
-    """
-    rows = []
-    previous = None
+def route_groups(views: list[dict]) -> list[tuple[str, list[tuple[str, str]]]]:
+    """把排好序的班次依路線收成組，組內維持原本的時間先後。"""
+    groups: list[tuple[str, list[tuple[str, str]]]] = []
     for item in views:
-        rows.append(
-            (" " if item["title"] == previous else item["title"], item["heading"], item["primary"])
-        )
-        previous = item["title"]
-    return rows
+        if not groups or groups[-1][0] != item["title"]:
+            groups.append((item["title"], []))
+        groups[-1][1].append((item["heading"], item["primary"]))
+    return groups
 
 
 def bus_row(row: dict, lang: str, kind: str, now: datetime) -> tuple[str, str, float]:
@@ -410,10 +405,9 @@ async def city_view(event):
     if len(views) > 8:
         note += tr(lang, " · 選擇路線可查看更多", " · Choose route for more")
     logger.info("Transport query=city outcome={}", "ok" if views else "empty")
-    return comparison(
+    return grouped_arrivals(
         title,
-        route_rows(views[:8]),
-        widths=(2, 4, 3),
+        route_groups(views[:8]),
         note=note,
         actions=controls,
     )

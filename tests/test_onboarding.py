@@ -89,10 +89,12 @@ async def test_the_features_quick_reply_moves_to_the_last_message():
         messages = await onboarding.start_task(pressed("@新手/任務 n=bus"))
     assert [m.quick_reply is None for m in messages] == [True] * (len(messages) - 1) + [False]
     assert messages[-1].alt_text == "新手任務進度"
-    datas = [item.action.data for item in messages[-1].quick_reply.items]
-    assert datas == [
+    items = messages[-1].quick_reply.items
+    assert [item.action.data for item in items[:2]] == [
         encode("shuttle.stops", "zh", direction=direction) for direction in ("up", "down")
     ]
+    # 公車卡的相關連結與返回也跟著搬過來 —— 任務進行中一樣要回得去。
+    assert [item.action.label for item in items][-1] == "返回交通"
 
 
 def test_each_task_opens_what_its_checklist_line_promises():
