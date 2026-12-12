@@ -164,16 +164,7 @@ def bus_menu(event, *, expanded: bool | None = None):
 
 @command_handler.add_command("接駁車")
 def shuttle_menu(event):
-    messages = select_route(event)
-    lang = message_language(event)
-    resources = [
-        *shuttle_resources(lang),
-        action_data("transport.open", tr(lang, "返回交通", "Transport menu"), lang=lang),
-    ]
-    messages[0].quick_reply.items.extend(
-        QuickReplyItem.from_dict({"action": resource}) for resource in resources
-    )
-    return messages
+    return select_route(event)
 
 
 @command_handler.add_command("語言")
@@ -189,7 +180,11 @@ def change_language(event):
     actions=[button_action("shuttle.direction", "動態公車查詢")],
 )
 def select_route(event):
-    """方向只是二選一，用泡泡加 Quick Reply 就夠，不開 Flex 卡。"""
+    """方向只是二選一，用泡泡加 Quick Reply 就夠，不開 Flex 卡。
+
+    返回與相關連結由這裡一併附上，不靠呼叫端外掛 —— 從班表按「平日班表」會
+    回到這張卡，那條路徑上沒有人補，使用者會卡在只有上山下山的畫面。
+    """
     lang = message_language(event)
     preserved = shuttle_filters(event.params)
     quick_reply = QuickReply(
@@ -202,6 +197,13 @@ def select_route(event):
             for direction, zh, en in (
                 ("up", "⬆️ 我要上山（台積館/南大校區）", "⬆️ Uphill · TSMC"),
                 ("down", "⬇️ 我要下山（北校門/綜二）", "⬇️ Downhill · N Gate"),
+            )
+        ]
+        + [
+            QuickReplyItem.from_dict({"action": resource})
+            for resource in (
+                *shuttle_resources(lang),
+                action_data("transport.open", tr(lang, "返回交通", "Transport menu"), lang=lang),
             )
         ]
     )
