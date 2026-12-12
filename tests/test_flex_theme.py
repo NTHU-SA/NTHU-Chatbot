@@ -10,7 +10,13 @@ from src.app.handlers.postbacks import button_action
 from src.modules.library.library import env
 from templates.messages import help_message, open_web_chat, system_message
 from templates.messages.flex_theme import FLEX_THEME, bubble, button, carousel_message
-from templates.messages.friend_message import ADD_FRIEND_URL, SHARE_TEXT, SHARE_URL, friend_message
+from templates.messages.friend_message import (
+    ADD_FRIEND_URL,
+    QR_CODE_URL,
+    SHARE_TEXT,
+    SHARE_URL,
+    friend_message,
+)
 
 COLORS = FLEX_THEME["colors"]
 
@@ -71,13 +77,16 @@ def test_python_cards_use_shared_theme_and_round_trip(message):
 
 def test_friend_links_use_supplied_account_and_percent_encoded_share_text():
     actions = friend_message().contents.footer.contents
-    assert actions[0].action.uri == ADD_FRIEND_URL == "https://line.me/R/ti/p/@741vdfol"
-    assert actions[1].action.uri == SHARE_URL
+    assert actions[0].action.uri == SHARE_URL
+    assert actions[1].action.uri == ADD_FRIEND_URL == "https://line.me/R/ti/p/@741vdfol"
     parsed = urlparse(SHARE_URL)
     assert parsed.path == "/R/share"
     assert parse_qs(parsed.query) == {"text": [SHARE_TEXT]}
     assert ADD_FRIEND_URL in SHARE_TEXT
-    assert "hero" not in friend_message().contents.to_dict()
+    card = friend_message().contents.to_dict()
+    assert card["hero"]["url"] == QR_CODE_URL
+    assert card["hero"]["action"]["uri"] == ADD_FRIEND_URL
+    assert actions[0].background_color == COLORS["brand"]
 
 
 async def test_share_postback_and_command_resolve_to_same_card():
@@ -88,6 +97,7 @@ async def test_share_postback_and_command_resolve_to_same_card():
     menu = await command_handler.process_message("@神奇海螺", "user")
     action = menu[-1].contents.body.contents[0].action
     assert action.data == "v=1&a=magic.share&lang=zh"
+    assert menu[-1].contents.body.contents[0].background_color == COLORS["brand"]
     messages = await command_handler.process_message(decode(action.data), "user")
     assert [m.to_dict() for m in messages] == [m.to_dict() for m in expected]
 
