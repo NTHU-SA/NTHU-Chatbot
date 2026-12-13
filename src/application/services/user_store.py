@@ -115,7 +115,7 @@ class UserStore(Protocol):
 
     async def delete_user(self, user_id: str) -> None:
         """
-        刪除這個 user 的所有資料：子集合、外部身分與 lookup；user 文件換成不含個資的墓碑。
+        刪除這個 user 的所有資料：子集合、外部身分與 lookup；user 文件只保留原主鍵、刪除狀態與時間。
 
         之後同一個 NTHUSA ID 再登入會得到全新的 user（見 REUSE_AFTER_DELETION）。
         對話由 ChatStore 另外刪除。
@@ -204,6 +204,7 @@ class MemoryUserStore:
                 and own["providerUserId"] == new_id
                 and self.lookup.get(key) == user_id
             ):
+                own["linked_nthusa_id"] = user_id
                 return None
             if own is not None:
                 old_key = lookup_key(provider, own["providerUserId"])
@@ -226,6 +227,7 @@ class MemoryUserStore:
             self.identities[user_id][provider] = {
                 "provider": provider,
                 "providerUserId": new_id,
+                "linked_nthusa_id": user_id,
                 "linkedAt": now_utc(),
                 "metadata": {},
             }

@@ -17,8 +17,8 @@ from src.application.models.identity import (
 )
 from src.application.services.user_store import UserStore
 
-# 對應關係只有在 Auth0 改綁定時才會變，快取 10 分鐘；帳號狀態快取 60 秒，封鎖能很快生效
-MAPPING_TTL_SECONDS = 600
+# 對應關係只有在 Auth0 改綁定時才會變，快取 60 秒；帳號狀態快取 60 秒，封鎖能很快生效
+MAPPING_TTL_SECONDS = 60
 STATUS_TTL_SECONDS = 60
 
 
@@ -26,7 +26,7 @@ class IdentityService:
     """
     把 Authenticator 驗證過的 NTHUSA ID 解析成 user（user id 就是 NTHUSA ID），第一次見到時建立。
 
-    token 裡 NTHUSA ID 綁定的 LINE（`linked`）以 Auth0 為準同步到 `identityLookup`：
+    Management API 查到的 LINE（`linked`）以 Auth0 為準同步到 `identityLookup`：
     綁了就對應到這個 user（原本屬於別的 user 就移過來），解除了就移除，webhook 靠它找到同一個人。
     前提是 Auth0 的 LINE 連線和 bot 的 Messaging API channel 在同一個 LINE Provider（userId 相同）。
     webhook 只查詢、不建立：沒有綁定 NTHUSA ID 的 LINE 使用者不會有任何個人資料。
@@ -72,7 +72,7 @@ class IdentityService:
         self._status[user_id] = (now + STATUS_TTL_SECONDS, ACTIVE)
 
     async def _sync_linked(self, user_id: str, linked: tuple[VerifiedIdentity, ...]) -> None:
-        """讓 identityLookup 跟上 Auth0 的綁定；同一個綁定 10 分鐘內只同步一次。"""
+        """讓 identityLookup 跟上 Auth0 的綁定；同一個綁定 60 秒內只同步一次。"""
         now = time.monotonic()
         current: list[str] = []
         changed = False

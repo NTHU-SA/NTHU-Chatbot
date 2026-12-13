@@ -130,3 +130,35 @@ test("privacy pages apply saved preferences without chat controls", () => {
   ctx.handlers.storage({ key, newValue: "light" });
   assert.equal(ctx.root.dataset.theme, "light");
 });
+
+test("theme buttons save cleanly even without a status element", () => {
+  const handlers = {};
+  const writes = [];
+  const warnings = [];
+  const root = { dataset: {} };
+  const button = {
+    dataset: { themePreference: "dark" },
+    setAttribute() {},
+    addEventListener: (_, fn) => { handlers.click = fn; },
+  };
+  runInNewContext(source, {
+    document: {
+      readyState: "complete",
+      documentElement: root,
+      getElementById: () => null,
+      querySelectorAll: () => [button],
+      addEventListener() {},
+    },
+    window: { addEventListener() {} },
+    localStorage: {
+      getItem: () => null,
+      setItem: (name, value) => writes.push([name, value]),
+    },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    console: { warn: (message) => warnings.push(message) },
+  });
+  handlers.click();
+  assert.equal(root.dataset.theme, "dark");
+  assert.deepEqual(writes, [[key, "dark"]]);
+  assert.deepEqual(warnings, []);
+});

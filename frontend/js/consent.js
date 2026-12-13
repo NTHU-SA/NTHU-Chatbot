@@ -4,9 +4,9 @@ import { errorText, t } from "./locale.js";
 // The backend enforces consent (403 consent_required); this module only shows
 // the screen and records the user's choice.
 
-import { api } from "./api.js";
+import { api, clearGuest } from "./api.js";
 import { logoutAfterDeletion } from "./auth.js";
-import { closeSidebar, confirmDialog, el, showOverlay } from "./dom.js";
+import { closeSidebar, confirmDialog, el, showOverlay, state } from "./dom.js";
 
 // The version privacy.html shows in this deployment (config.json, stamped at build
 // time from the same source as the backend). Consent is always recorded for the
@@ -42,25 +42,32 @@ function showStale() {
 
 // Show the consent screen and resolve once the user accepts. `required` is the
 // version the backend asks for (from /api/me or a 403 consent_required).
-export function requestConsent(required) {
+export function requestConsent(required, onAccept = null) {
   if (pending) return pending;
   const version = shownVersion || (required ? String(required) : null);
+  document.querySelector("[data-i18n=consent_records]").textContent = t(onAccept ? "guest_records" : "consent_records");
+  document.querySelector("[data-i18n=consent_cloud_end]").textContent = t(onAccept ? "guest_retention" : "consent_cloud_end");
   openScreen();
   el.consentStale.hidden = true;
   el.consentAccept.disabled = false;
   if (required && version !== String(required)) showStale();
   else el.consentAccept.focus();
-  pending = new Promise((resolve) => {
+  pending = new Promise((resolve, reject) => {
     el.consentAccept.onclick = async () => {
       el.consentAccept.disabled = true;
       try {
-        await api("/api/consents/privacy_policy", { method: "POST", body: { version } });
+        const result = onAccept ? await onAccept(version)
+          : await api("/api/consents/privacy_policy", { method: "POST", body: { version } });
         closeScreen();
         pending = null;
-        resolve();
+        resolve(result);
       } catch (err) {
         if (err.status === 409) showStale(); // the policy changed on the server
-        else el.consentAccept.disabled = false;
+        else if (onAccept) {
+          closeScreen();
+          pending = null;
+          reject(err);
+        } else el.consentAccept.disabled = false;
       }
     };
   });
@@ -80,6 +87,12 @@ export async function deleteAllData() {
 export async function finishDeletion() {
   showOverlay(t("deleting"));
   try {
+    if (state.guest) {
+      await api("/api/guest", { method: "DELETE" });
+      clearGuest();
+      location.reload();
+      return;
+    }
     await api("/api/me", { method: "DELETE" });
   } catch (err) {
     if (err.message === "re-login") return;

@@ -14,7 +14,8 @@ Firestore 不用金鑰檔：Cloud Run 用執行期服務帳號的 ADC，
 | --- | --- |
 | 機密（Secret Manager） | `LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN`、`OPENAI_API_KEY` |
 | LIFF | `LIFF_ID`（部署環境不寫在 repo：Cloud Run 環境變數與 repo variable `LIFF_ID_<ENV>`，見 [LINE 頻道設定](../infra/README.md#line-頻道設定不寫在-repo)） |
-| Auth0 | `AUTH0_DOMAIN`、`AUTH0_AUDIENCE`、`AUTH0_CLIENT_ID`（唯一的登入方式；三個都填才啟用，否則 `/api` 一律 401）；前端另用環境設定檔的 `AUTH0_LINE_CONNECTION`（LIFF 裡直接帶到 Auth0 的 LINE 連線）。Action、環境隔離與 Dashboard 設定見 [Auth0](../infra/README.md#auth0nthusa-id-登入) |
+| Auth0 | `AUTH0_DOMAIN`、`AUTH0_AUDIENCE`、`AUTH0_CLIENT_ID` 為 SPA 設定。前後端共用 `AUTH0_LINE_CONNECTION`（預設 `line`）。後端另設 `AUTH0_MANAGEMENT_DOMAIN`、`AUTH0_M2M_CLIENT_ID`、`AUTH0_M2M_CLIENT_SECRET`，見 [Auth0](../infra/README.md#auth0nthusa-id-登入)。會員登入設定缺漏會阻止啟動，全部留空時會員及訪客 API 停用。 |
+| 訪客試用 | `GUEST_DAILY_SESSIONS` 每個 UTC 日全站最多核發的訪客試用數（預設 100，0 停用）。每次試用有 5 次提問，24 小時後到期。 |
 | 前端 | `CORS_ALLOWED_ORIGINS`（逗號分隔；只接受 https 網域，本機可用 `http://localhost:<port>`） |
 | LLM | `OPENAI_MODEL`、`OPENAI_BASE_URL`（選填，任何 OpenAI 相容端點）、`OPENAI_USE_RESPONSES_API`、`REASONING_SUMMARY`、`MAX_OUTPUT_TOKENS`、`MAX_OUTPUT_CHARS` |
 | MCP | `MCP_SERVER_URL`、`MCP_ALLOWED_TOOLS`（NTHU Data）、`CHUMEI_MCP_ENABLED`、`CHUMEI_MCP_SERVER_URL`、`CHUMEI_MCP_ALLOWED_TOOLS`（竹梅活動）、共用 `MCP_TIMEOUT_SECONDS` |

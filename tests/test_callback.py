@@ -332,6 +332,9 @@ def test_auth0_is_the_only_authenticator(lifecycle_mocks):
     environment = {
         **LIFECYCLE_ENVIRONMENT,
         "CHAT_STORE": "memory",
+        "AUTH0_MANAGEMENT_DOMAIN": "tenant.example.test",
+        "AUTH0_M2M_CLIENT_ID": "readonlyClient",
+        "AUTH0_M2M_CLIENT_SECRET": "fake-secret",
         "AUTH0_DOMAIN": "auth.example.test",
         "AUTH0_AUDIENCE": "https://chat.example.test/api",
         "AUTH0_CLIENT_ID": "chatClientId123",

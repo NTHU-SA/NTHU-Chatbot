@@ -15,6 +15,31 @@ import {
   hideThinking, memoryNote, renderSuggestions, retireSuggestions, showError, showThinking, toolNode,
 } from "./messages.js";
 
+function updateTrial(remaining) {
+  state.remaining = remaining;
+  el.title.textContent = t("guest_count", { remaining });
+  el.input.disabled = remaining === 0;
+  if (remaining === 0) {
+    el.input.placeholder = t("guest_quota");
+    document.querySelector("#guestLogin").textContent = t("guest_continue");
+  }
+}
+
+export function openGuest(trial) {
+  state.guest = true;
+  state.current = "guest";
+  el.profileBtn.hidden = el.newBtn.hidden = el.logoutBtn.hidden = true;
+  document.getElementById("guestLogin").hidden = false;
+  document.querySelector(".sidebar-note").textContent = t("guest_records");
+  document.querySelector(".sidebar-head span").textContent = t("guest_name");
+  el.userBox.textContent = t("guest_name");
+  clearMessages();
+  for (const message of trial.messages) appendMessage(message.role, message.content, []);
+  el.empty.hidden = trial.messages.length > 0;
+  updateTrial(trial.remaining);
+  scrollToBottom();
+}
+
 // --------------------------------------------------------------- sessions
 export async function loadSessions() {
   state.sessions = await (await api("/api/sessions")).json();
@@ -143,7 +168,7 @@ async function deleteSession(id) {
 // --------------------------------------------------------------- sending
 export async function send(text, isRetry) {
   text = (text || "").trim();
-  if (!text || state.busy || state.loading) return;
+  if (!text || state.busy || state.loading || state.remaining === 0) return;
   if (!state.current && !(await createSession())) return;
   el.input.value = "";
   autosize();
@@ -155,7 +180,7 @@ export async function send(text, isRetry) {
 // Retry a reply that failed, in the same bubble. With `retryOf` (the stored user
 // message) the server reuses that message instead of saving the text again.
 function retry(node, text, retryOf) {
-  if (state.busy || state.loading) return;
+  if (state.busy || state.loading || state.remaining === 0) return;
   node.classList.remove("error");
   node.querySelector(".bubble").replaceChildren();
   const tools = node.querySelector(".tools");
@@ -182,12 +207,16 @@ async function generate(text, node, { isRetry = false, retryOf = null } = {}) {
   scrollToBottom();
 
   try {
-    const res = await api(`/api/sessions/${encodeURIComponent(sessionId)}/messages`, {
+    const path = state.guest ? "/api/guest/messages" : `/api/sessions/${encodeURIComponent(sessionId)}/messages`;
+    const res = await api(path, {
       method: "POST",
       body: retryOf ? { text, retry_of: retryOf } : { text },
     });
     await readSse(res, (event, data) => {
-      if (event === "user_message") userMessageId = data.id;
+      if (event === "user_message") {
+        userMessageId = data.id;
+        if (state.guest) updateTrial(data.remaining);
+      }
       if (event === "done") done = true;
       if (!isCurrentView()) return;
       switch (event) {
@@ -234,7 +263,7 @@ async function generate(text, node, { isRetry = false, retryOf = null } = {}) {
         case "error":
           hideThinking(tools);
           // The user message is already stored; retrying must not store it again.
-          showError(node, errorText(data, "service_error"), retryHere);
+          showError(node, errorText(data, "service_error"), state.remaining === 0 ? null : retryHere);
           break;
       }
     });
@@ -251,7 +280,16 @@ async function generate(text, node, { isRetry = false, retryOf = null } = {}) {
     }
   } catch (err) {
     if (!isCurrentView()) return;
-    if (err.status === 404 && !isRetry && !retryOf) {
+    if (err.code === "guest_quota") {
+      updateTrial(0);
+      showError(node, t("guest_quota"));
+      return;
+    }
+    if (state.guest && err.status === 409) {
+      showError(node, errorText(err), () => location.reload());
+      return;
+    }
+    if (!state.guest && err.status === 404 && !isRetry && !retryOf) {
       // Stale session (server restarted): resync and resend once.
       setBusy(false);
       if (!(await resyncSessions())) return;

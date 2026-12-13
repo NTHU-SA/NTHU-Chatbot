@@ -9,7 +9,7 @@
 
 - **校園查詢**：`@` 指令查公車、餐廳、圖書館、地圖與公告，也提供洗衣機、體育場館的 NTHU Mods 深層連結；輸入「說明」、「help」或 `@說明` 查看依 `bot_config.yaml` 產生的指令清單。群組裡只用 `@` 指令，不讀取私人對話。
 - **AI 對話**：支援多個對話、串流回答、工具查詢過程與個人化記憶；使用前須同意隱私權政策，可在側欄「我的資料」修改或刪除資料。AI 回覆可能出錯，重要資訊請再確認。
-- **登入**：以 NTHUSA ID（學生會的 Auth0）登入，LINE 裡經 Auth0 的 LINE 連線、一般瀏覽器走 Universal Login，兩邊是同一個帳號。聊天室的 `@` 指令不需要登入。
+- **登入**：透過學生會的 Auth0 登入。LINE 裡使用 LINE 連線，一般瀏覽器走 Universal Login。兩種方式連到同一個主帳號時，會共用對話和偏好。一般瀏覽器也可選訪客體驗，最多提問 5 次。聊天室的 `@` 指令不需要登入。
 - **介面**：網頁與 LINE Flex 共用 Soft Glass 視覺語言；網頁支援跟隨系統、淺色與深色外觀。
 
 | 層次 | 技術 |
@@ -31,9 +31,9 @@ if (-not (Test-Path .env)) { Copy-Item .env.template .env }
 if (-not (Test-Path frontend\config.json)) { Copy-Item frontend\config.example.json frontend\config.json }
 ```
 
-填入 `.env` 的 LINE、LIFF 與 LLM 設定；沒有 GCP 憑證時改用 `CHAT_STORE=memory`（資料不保存），
+填入 `.env` 的 LINE、LIFF、LLM 與 [Auth0 後端設定](docs/configuration.md)；沒有 GCP 憑證時改用 `CHAT_STORE=memory`（資料不保存），
 並設 `CORS_ALLOWED_ORIGINS=http://localhost:5500`。
-在 `frontend/config.json` 填入 LIFF ID、`apiBase`（本機為 `http://localhost:5000`）與 `auth0`（與 `.env` 的 Auth0 設定相同）。
+在 `frontend/config.json` 填入 LIFF ID、`apiBase`（本機為 `http://localhost:5000`）與 `auth0`（只填 SPA 公開設定，切勿帶入 M2M 憑證）。
 兩份本機設定都已被 Git 排除，不要提交。
 
 ```powershell

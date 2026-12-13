@@ -41,8 +41,8 @@ def identities(users):
     return IdentityService(users)
 
 
-USR_1 = "usr_01K7AJ3Z8Q4N5V6W7X8Y9ZAAAA"
-USR_2 = "usr_01K7AJ3Z8Q4N5V6W7X8Y9ZBBBB"
+USR_1 = "oauth2|nthu|alice"
+USR_2 = "google-oauth2|bob"
 LINE_A = VerifiedIdentity(provider="line", provider_user_id="Uaaaa")
 LINE_B = VerifiedIdentity(provider="line", provider_user_id="Ubbbb")
 

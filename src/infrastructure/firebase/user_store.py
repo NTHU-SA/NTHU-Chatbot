@@ -4,7 +4,7 @@ Firestore 使用者與外部身分儲存。
 資料結構（欄位名稱依 firebase.spec）：
   identityLookup/{sha256(provider:id)}      userId / provider / createdAt（只有 LINE 這類綁定的外部身分）
   quotaCarryover/{sha256(provider:id)}      day / count / expiresAt（TTL）：刪除帳號時保留當日用量，防止重建帳號繞過上限
-  users/{uid}                               uid 是 NTHUSA ID（usr_<ULID>）
+  users/{uid}                               uid 是 Auth0 主帳號的完整 user_id
                                             status / displayName / pictureUrl / createdAt / updatedAt /
                                             lastActiveAt / lastConversationId / conversationCount
                                             （刪除後只剩墓碑：status=deleted / deletedAt / expiresAt（TTL））
@@ -57,7 +57,7 @@ from src.application.services.chat_store import new_id, now_utc
 TRANSACTION_ATTEMPTS = 10
 USAGE_RETENTION = timedelta(days=8)
 AUDIT_RETENTION = timedelta(days=365)
-# 墓碑要比 IdentityService 的對應快取（10 分鐘）與單次請求的時限活得久
+# 墓碑要比 IdentityService 的對應快取（60 秒）與單次請求的時限活得久
 TOMBSTONE_RETENTION = timedelta(days=1)
 # 刪除帳號後，當日 AI 用量以雜湊後的外部身分保留到隔天（不含任何其他資料）
 CARRYOVER_RETENTION = timedelta(days=2)
@@ -233,6 +233,9 @@ class FirestoreUserStore:
                 lookup_snapshot = await lookup.get(transaction=transaction)
                 previous = lookup_snapshot.get("userId") if lookup_snapshot.exists else None
                 if previous == user_id and own_id == new_id:
+                    # 補齊既有綁定，不重設 linkedAt 或重複寫入 auditLog。
+                    if own.to_dict().get("linked_nthusa_id") != user_id:
+                        transaction.update(identity_ref, {"linked_nthusa_id": user_id})
                     return None
                 if previous == user_id:
                     previous = None
@@ -260,7 +263,10 @@ class FirestoreUserStore:
                 lookup,
                 {"userId": user_id, "provider": provider, "createdAt": firestore.SERVER_TIMESTAMP},
             )
-            transaction.set(identity_ref, self._identity_payload(provider, new_id))
+            transaction.set(
+                identity_ref,
+                {**self._identity_payload(provider, new_id), "linked_nthusa_id": user_id},
+            )
             transaction.create(self._audit(user_id), self._audit_payload("link", provider))
             return previous
 
@@ -477,7 +483,7 @@ class FirestoreUserStore:
 
         1. 清除外部身分以外的所有子集合，並確認真的清空；
         2. 同一個 batch 刪除外部身分與它的 lookup：webhook 不再對到這個 user；
-        3. user 文件換成不含個資的墓碑（status=deleted，TTL 自動消失）：REUSE_AFTER_DELETION 之後
+        3. user 文件換成保留原主鍵、只含狀態與時間的墓碑（status=deleted，TTL 自動消失）：REUSE_AFTER_DELETION 之後
            同一個 NTHUSA ID 再登入，會在同一個 key 重建全新的 user；
         4. 再清一次：墓碑之前還在進行的寫入會在這裡被刪掉，之後的寫入會自己撤銷（`_undo_if_deleted`）。
         任何一步沒清乾淨就拋出 DeletionIncompleteError。

@@ -1,14 +1,13 @@
 import { applyLocale, changeLanguage, errorText, t, takeLanguageChat } from "./locale.js";
 
 /* NTHU campus assistant — chat page (entry point).
- * Served by Firebase Hosting; talks only to our own Cloud Run API. Identity comes
- * from LIFF inside LINE and from Auth0 in other browsers (auth.js); the backend
- * verifies every token. No secrets live here.
+ * Served by Firebase Hosting; talks only to our own Cloud Run API. Members use Auth0 in LINE and regular browsers. Guests use isolated trial tokens.
+ * The backend verifies every token. No secrets live here.
  */
 
-import { api, loadConfig } from "./api.js";
-import { logout, signIn, takeDeletedFlag } from "./auth.js";
-import { createSession, loadSessions, openSession, send } from "./chat.js";
+import { api, clearGuest, loadConfig, resumeGuest, startGuest } from "./api.js";
+import { loginWithAuth0, logout, signIn, takeDeletedFlag } from "./auth.js";
+import { createSession, loadSessions, openGuest, openSession, send } from "./chat.js";
 import {
   deleteAllData, finishDeletion, requestConsent, setPolicyVersion,
 } from "./consent.js";
@@ -20,6 +19,7 @@ import {
 import { updateScrollHint, updateScrollHints } from "./markdown.js";
 
 function bindUi() {
+  document.getElementById("guestLogin").onclick = () => loginWithAuth0().catch(reportError);
   document.getElementById("languageSelect").addEventListener("change", (event) => {
     changeLanguage(event.target.value, state.current);
   });
@@ -87,6 +87,40 @@ function clientInfo() {
   return info;
 }
 
+async function enterGuest(version) {
+  let trial = await resumeGuest(version);
+  if (!trial) {
+    const choice = document.getElementById("entryChoice");
+    const member = document.getElementById("memberLogin");
+    el.app.inert = true;
+    hideOverlay();
+    choice.hidden = false;
+    member.focus();
+    const guest = await new Promise((resolve) => {
+      member.onclick = () => resolve(false);
+      document.getElementById("tryGuest").onclick = () => resolve(true);
+    });
+    choice.hidden = true;
+    el.app.inert = false;
+    if (!guest) {
+      showOverlay(t("connecting"));
+      await loginWithAuth0();
+      return;
+    }
+    trial = await requestConsent(version, startGuest);
+  }
+  openGuest(trial);
+  hideOverlay();
+  const params = new URLSearchParams(location.search);
+  const q = params.get("q");
+  if (q) {
+    params.delete("q");
+    params.delete("s");
+    history.replaceState(null, "", location.pathname + (params.size ? "?" + params : ""));
+    if (trial.remaining) await send(q);
+  }
+}
+
 async function boot() {
   showOverlay(t("connecting"));
   try {
@@ -100,7 +134,10 @@ async function boot() {
     }
     const cfg = await loadConfig();
     setPolicyVersion(cfg.privacyPolicyVersion);
-    if (!(await signIn(cfg))) return; // redirecting to a login page
+    const auth = await signIn(cfg);
+    if (!auth) return; // redirecting inside LINE
+    if (auth === "choose") return await enterGuest(cfg.privacyPolicyVersion);
+    clearGuest();
     const line = liff.isInClient();
     el.logoutBtn.hidden = line; // inside LINE, leaving is closing the window
 

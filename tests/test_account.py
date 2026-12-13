@@ -97,7 +97,7 @@ def test_delete_me_removes_everything_and_later_login_starts_fresh(client, chat_
     assert client.delete("/api/me", headers=AUTH).status_code == 204
 
     users, chats = chat_app.state.user_store, chat_app.state.store
-    assert set(users.users[old_id]) == {"status", "deletedAt"}  # 只剩不含個資的墓碑
+    assert set(users.users[old_id]) == {"status", "deletedAt"}  # 原主鍵下只剩刪除狀態與時間
     assert users.users[old_id]["status"] == "deleted"
     assert old_id not in users.identities
     assert old_id not in users.consents

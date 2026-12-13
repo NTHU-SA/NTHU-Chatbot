@@ -362,6 +362,11 @@ class AgentRunner:
             mcp_servers=[server for _, server in self._mcp_servers],
         )
 
+        # 訪客沒有會員資料，模型也無法呼叫記憶與個人化寫入工具。
+        self._guest_agent = self._agent.clone(
+            tools=[tool for tool in tools if tool.name not in PERSONAL_TOOLS]
+        )
+
     # -- lifecycle --
     async def start(self) -> None:
         """
@@ -381,11 +386,19 @@ class AgentRunner:
             return
         self._connected = False
         self._connected_mcps.clear()
+        self._sync_mcp_servers()
         for name, server in self._mcp_servers:
             try:
                 await server.cleanup()
             except Exception:
                 logger.debug("MCP cleanup failed: {}", name)
+
+    def _sync_mcp_servers(self) -> None:
+        connected_servers = [
+            server for name, server in self._mcp_servers if name in self._connected_mcps
+        ]
+        self._agent.mcp_servers = connected_servers
+        self._guest_agent.mcp_servers = list(connected_servers)
 
     async def _ensure_connected(self) -> None:
         configured_names = {name for name, _ in self._mcp_servers}
@@ -430,9 +443,7 @@ class AgentRunner:
                 logger.info("MCP connected ({}): {} tools available", connected_name, tool_count)
 
             self._connected = bool(self._connected_mcps)
-            self._agent.mcp_servers = [
-                server for name, server in self._mcp_servers if name in self._connected_mcps
-            ]
+            self._sync_mcp_servers()
             if not self._connected:
                 raise ConnectionError("No MCP server available")
 
@@ -474,7 +485,7 @@ class AgentRunner:
         token = RUN.set(run_state)
         try:
             result = Runner.run_streamed(
-                self._agent,
+                self._agent if context is not None else self._guest_agent,
                 input=items,
                 max_turns=self._settings.max_agent_turns,
                 context=context,

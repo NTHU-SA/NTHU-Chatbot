@@ -29,7 +29,7 @@ uv run python -m http.server 5500 --directory frontend
 
 並在 `.env` 設 `CORS_ALLOWED_ORIGINS=http://localhost:5500`。登入只有 Auth0：`config.json` 的 `auth0` 要與 `.env` 的
 `AUTH0_DOMAIN`、`AUTH0_AUDIENCE`、`AUTH0_CLIENT_ID` 相同，且該 Application 的 callback / logout / web origin
-要允許 `http://localhost:5500`，否則前端無法登入。在 LINE 裡測試需要公開的 HTTPS 網址：
+要允許 `http://localhost:5500`，否則前端無法登入。後端另需[唯讀 M2M 設定](configuration.md)，不可放入前端。在 LINE 裡測試需要公開的 HTTPS 網址：
 用 `ngrok http 5000` 取得 API 網址，填到 Webhook URL（`/callback`）與 `config.json` 的 `apiBase`；
 LIFF Endpoint URL 要指向能公開存取的前端（另一個 ngrok 指向 5500，或直接部署到 staging）。
 頻道與 scopes 見 [LINE Developers 設定](configuration.md#line-developers-設定)。
@@ -58,7 +58,7 @@ pytest（`asyncio_mode = "auto"`；共用 fixture 在 `tests/conftest.py`，假�
 ```powershell
 uv run pytest -q --cov
 uv run pre-commit run --all-files   # Ruff lint、import 排序、格式與 uv.lock 檢查
-node --test tests\frontend_theme.test.cjs tests\frontend_navigation.test.cjs tests\frontend_ui.test.cjs tests\frontend_flex_preview.test.cjs tests\auth0_action.test.cjs
+node --test tests\frontend_theme.test.cjs tests\frontend_navigation.test.cjs tests\frontend_ui.test.cjs tests\frontend_flex_preview.test.cjs tests\frontend_auth.test.cjs
 ```
 
 前端測試使用 Node，無額外套件相依；CI 執行 `tests/*.test.cjs` 的全部測試。

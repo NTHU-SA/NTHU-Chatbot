@@ -62,10 +62,13 @@ function setup({ url = "https://chat.example/", silent = "ok", callback = "ok", 
   return { context, calls, location };
 }
 
-test("a first visit without a session goes to the login page", async () => {
+test("a first visit offers guest access before redirecting", async () => {
   const { context, calls } = setup({ silent: "login_required" });
-  assert.equal(await context.signIn(CONFIG), false);
+  assert.equal(await context.signIn(CONFIG), "choose");
+  assert.equal(calls.logins.length, 0);
+  await context.loginWithAuth0();
   assert.equal(calls.logins.length, 1);
+  assert.equal(calls.logins[0].authorizationParams.connection, undefined);
 });
 
 test("a signed-in visit needs no redirect", async () => {
@@ -167,4 +170,42 @@ test("cross-origin LIFF and Auth0 paths cannot redirect the chat", async () => {
   assert.equal(location.href, "https://chat.example/");
   assert.equal(context.entryPath(new URL("https://chat.example/?liff.state=%2F%2Felsewhere.example%2F")), "/");
   assert.equal(context.samePath("https://chat.example//elsewhere.example/"), "/");
+});
+
+test("silent SSO timeout still offers sign-in and a trial on the web", async () => {
+  const { context, calls } = setup({ silent: "timeout" });
+  assert.equal(await context.signIn(CONFIG), "choose");
+  assert.equal(calls.logins.length, 0);
+});
+
+test("guest requests use only the tab credential, never a member token", async () => {
+  const apiSource = readFileSync(join(frontend, "api.js"), "utf8")
+    .replace(/^import .*;$/gm, "").replaceAll("export ", "");
+  const requests = [];
+  const sessionStorage = storage();
+  const open = () => {
+    const context = {
+      sessionStorage,
+      accessToken: async () => "member",
+      authProvider: () => "auth0",
+      async fetch(path, opts) {
+        requests.push({ path, headers: opts.headers });
+        return { ok: true, status: 200, json: async () => ({ token: "trial", remaining: 4, version: "1" }) };
+      },
+    };
+    runInNewContext(apiSource, context);
+    return context;
+  };
+  const tab = open();
+  assert.equal(await tab.resumeGuest("1"), null);
+  await tab.startGuest("1");
+  assert.equal(requests.at(-1).headers.Authorization, undefined);
+  const reload = open();
+  assert.equal((await reload.resumeGuest("1")).remaining, 4);
+  await reload.api("/api/guest/messages", { method: "POST", body: { text: "Hi" } });
+  assert.equal(requests.at(-1).headers.Authorization, "Bearer trial");
+  await reload.api("/api/me");
+  assert.equal(requests.at(-1).headers.Authorization, "Bearer member");
+  reload.clearGuest();
+  assert.equal(await open().resumeGuest("1"), null);
 });

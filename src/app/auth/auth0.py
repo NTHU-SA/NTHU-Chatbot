@@ -1,4 +1,4 @@
-"""Auth0 登入（一般瀏覽器）的 access token 驗證。"""
+"""Auth0 登入（瀏覽器和 LINE）的 access token 驗證。"""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import hashlib
 import re
 import time
 from collections import OrderedDict
+from urllib.parse import quote
 
 import httpx
 import jwt
@@ -16,11 +17,8 @@ from loguru import logger
 from src.application.models.identity import NTHUSA_PROVIDER, VerifiedIdentity
 
 ALGORITHM = "RS256"
-# post-login Action（infra/auth0/post-login-nthusa-id.js）放進 access token 的自訂 claim
-CLAIM_NAMESPACE = "https://nthusa.tw/"
-USR_CLAIM = CLAIM_NAMESPACE + "usr"
-LINE_CLAIM = CLAIM_NAMESPACE + "line_user_id"
-NTHUSA_ID = re.compile(r"^usr_[0-9A-HJKMNP-TV-Z]{26}$")
+# 完整 Auth0 user_id 可含多個 |，必須是單一 Firestore 文件 ID，不可接受未帶 provider 的值。
+AUTH0_USER_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]*(?:\|[^/|\s\x00-\x1f\x7f\ud800-\udfff]+)+")
 LINE_USER_ID = re.compile(r"^U[0-9a-f]{32}$")
 # 簽章金鑰快取一小時；遇到不認得的 kid（金鑰輪替）才提早重抓，但最多每分鐘一次，避免被偽造的 kid 拖著打 Auth0
 JWKS_TTL_SECONDS = 3600
@@ -38,6 +36,98 @@ def _unavailable(error: Exception) -> HTTPException:
     return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "auth backend unavailable")
 
 
+class Auth0Directory:
+    """以後端專用 read:users 憑證查詢主帳號。只保留登入及 LINE 反查所需欄位。"""
+
+    def __init__(
+        self, http: httpx.AsyncClient, domain: str, client_id: str, secret: str, connection: str
+    ):
+        self._http = http
+        self._base = f"https://{domain}"
+        self._client_id = client_id
+        self._secret = secret
+        self._connection = connection
+        self._lock = asyncio.Lock()
+        self._token = None
+        self._expires = 0.0
+
+    async def _access_token(self) -> str:
+        async with self._lock:
+            if self._token and time.monotonic() < self._expires:
+                return self._token
+            response = await self._http.post(
+                f"{self._base}/oauth/token",
+                json={
+                    "grant_type": "client_credentials",
+                    "client_id": self._client_id,
+                    "client_secret": self._secret,
+                    "audience": f"{self._base}/api/v2/",
+                    "scope": "read:users",
+                },
+                timeout=5,
+            )
+            response.raise_for_status()
+            data = response.json()
+            token = data["access_token"]
+            if not isinstance(token, str) or not token:
+                raise ValueError("Invalid Management API token")
+            self._expires = time.monotonic() + int(data["expires_in"]) - 60
+            self._token = token
+            return token
+
+    async def resolve(self, sub: str) -> VerifiedIdentity:
+        try:
+            token = await self._access_token()
+            response = await self._http.get(
+                f"{self._base}/api/v2/users/{quote(sub, safe='')}",
+                headers={"Authorization": f"Bearer {token}"},
+                params={
+                    "fields": "user_id,identities,blocked,name,nickname,picture",
+                    "include_fields": "true",
+                },
+                timeout=5,
+            )
+            if response.status_code == 404:
+                raise _unauthorized()
+            if response.status_code == 401 and self._token == token:
+                self._token = None
+            response.raise_for_status()
+            info = response.json()
+            if info["user_id"] != sub or info.get("blocked"):
+                raise _unauthorized()
+            identities = info["identities"]
+            if not isinstance(identities, list) or not identities:
+                raise ValueError("No identities")
+            lines = [
+                item["user_id"]
+                for item in identities
+                if item["provider"] == "line" and item["connection"] == self._connection
+            ]
+            if len(lines) > 1 or (
+                lines and (not isinstance(lines[0], str) or not LINE_USER_ID.fullmatch(lines[0]))
+            ):
+                raise ValueError("Invalid LINE identity")
+            if sub.startswith("line|") and lines != [sub[5:]]:
+                raise _unauthorized()
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError) as error:
+            # 查詢失敗不能當成解除綁定，亦不可將含有主鍵的 URL 寫入日誌。
+            raise _unavailable(error) from None
+
+        name = info.get("name") or info.get("nickname")
+        picture = info.get("picture")
+        return VerifiedIdentity(
+            provider=NTHUSA_PROVIDER,
+            provider_user_id=sub,
+            display_name=name[:100] if isinstance(name, str) and name else None,
+            picture_url=picture
+            if isinstance(picture, str) and picture.startswith("https://")
+            else None,
+            linked=tuple(
+                VerifiedIdentity(provider="line", provider_user_id=value) for value in lines
+            ),
+        )
+
+
 class Auth0Authenticator:
     """
     在本地驗證 Auth0 簽發給這個 API 的 access token（JWT）。
@@ -46,11 +136,8 @@ class Auth0Authenticator:
     `exp`，以及 `azp`（必須是 chat 自己的 Application）：同一個 tenant 裡其他 Application
     即使取得同一個 audience 的 token 也不會被接受。
 
-    身分是 Action 放進 token 的 NTHUSA ID（`usr_<ULID>`），不是 Auth0 的 `sub`：
-    `sub` 在 Auth0 連結帳號時會變，NTHUSA ID 不會。token 沒有這個 claim（Action 沒設定）時一律 401。
-    使用者在 Auth0 綁定了我們的 LINE 連線時，token 也帶 LINE userId，放進 `linked`。
-    顯示名稱與頭像不在 access token 裡，第一次見到某個 token 時向 `/userinfo` 取一次（失敗就略過），
-    驗證結果以 token 雜湊為 key 快取到 `exp`（最多一小時）。
+    以完整的 sub（Auth0 主帳號的 user_id）作為資料主鍵。
+    透過唯讀 Management API 取得 LINE 綁定，驗證結果最多快取 60 秒。
     """
 
     provider = "auth0"
@@ -61,9 +148,11 @@ class Auth0Authenticator:
         audience: str,
         client_id: str,
         http: httpx.AsyncClient,
+        directory: Auth0Directory,
         max_cache: int = 2048,
     ):
         self._base = f"https://{domain}"
+        self._directory = directory
         self._issuer = f"{self._base}/"
         self._audience = audience
         self._client_id = client_id
@@ -83,21 +172,8 @@ class Auth0Authenticator:
             return cached[1]
 
         claims = await self._decode(token)
-        name, picture = await self._profile(token)
-        line_user_id = claims.get(LINE_CLAIM)
-        linked = (
-            (VerifiedIdentity(provider="line", provider_user_id=line_user_id),)
-            if isinstance(line_user_id, str) and LINE_USER_ID.match(line_user_id)
-            else ()
-        )
-        identity = VerifiedIdentity(
-            provider=NTHUSA_PROVIDER,
-            provider_user_id=claims[USR_CLAIM],
-            display_name=name,
-            picture_url=picture,
-            linked=linked,
-        )
-        self._cache[key] = (min(float(claims["exp"]), now + 3600), identity)
+        identity = await self._directory.resolve(claims["sub"])
+        self._cache[key] = (min(float(claims["exp"]), now + 60), identity)
         self._cache.move_to_end(key)
         while len(self._cache) > self._max_cache:
             self._cache.popitem(last=False)
@@ -125,11 +201,12 @@ class Auth0Authenticator:
         except jwt.PyJWTError:
             raise _unauthorized() from None
         sub = claims.get("sub")
-        if claims.get("azp") != self._client_id or not isinstance(sub, str) or not sub:
-            raise _unauthorized()
-        nthusa_id = claims.get(USR_CLAIM)
-        if not isinstance(nthusa_id, str) or not NTHUSA_ID.match(nthusa_id):
-            logger.warning("Auth0 access token has no valid NTHUSA ID claim")
+        if (
+            claims.get("azp") != self._client_id
+            or not isinstance(sub, str)
+            or not AUTH0_USER_ID.fullmatch(sub)
+            or len(sub.encode("utf-8")) > 1500
+        ):
             raise _unauthorized()
         return claims
 
@@ -167,26 +244,3 @@ class Auth0Authenticator:
             if k.key_id and k.key_type == "RSA" and k.public_key_use in (None, "sig")
         }
         self._keys_fetched_at = time.monotonic()
-
-    async def _profile(self, token: str) -> tuple[str | None, str | None]:
-        """顯示用的名稱與頭像（盡力而為，不影響驗證結果）；只接受 https 頭像。"""
-        try:
-            response = await self._http.get(
-                f"{self._base}/userinfo",
-                headers={"Authorization": f"Bearer {token}"},
-                timeout=5,
-            )
-            if response.status_code != 200:
-                return None, None
-            info = response.json()
-        except (httpx.HTTPError, ValueError) as error:
-            logger.warning("Auth0 userinfo unavailable: {}", type(error).__name__)
-            return None, None
-        if not isinstance(info, dict):
-            return None, None
-        name = info.get("name") or info.get("nickname")
-        picture = info.get("picture")
-        return (
-            name[:100] if isinstance(name, str) and name else None,
-            picture if isinstance(picture, str) and picture.startswith("https://") else None,
-        )

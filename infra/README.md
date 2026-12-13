@@ -52,15 +52,15 @@ LINE 的 ID 和金鑰都依環境注入，repo 裡的設定檔不含任何 LINE 
 
 ## Auth0（NTHUSA ID 登入）
 
-登入只有 Auth0 一條路：一般瀏覽器走 Universal Login，LINE 裡（LIFF）直接帶到 Auth0 的 LINE 連線（`AUTH0_LINE_CONNECTION`）。後端認的是 post-login Action 放進 token 的 NTHUSA ID（`usr_` + ULID，學生會跨系統共用、staging 與 prod 相同），資料直接以它為 key（`users/{NTHUSA ID}`），不是 Auth0 的 `sub`。chat 使用學生會的 Auth0 tenant（custom domain `auth.nthusa.tw`），staging / prod 各自一組 Application 與 API，audience 不同，staging 的 token 不能呼叫 prod 的 API。
+會員登入會先嘗試沿用 Auth0 工作階段。沒有可用的登入狀態時，一般瀏覽器可選 Universal Login 或訪客體驗，LINE 裡（LIFF）直接帶到 Auth0 的 LINE 連線（`AUTH0_LINE_CONNECTION`）。後端以驗證過的 access token 的 `sub`（Auth0 主帳號的完整 `user_id`）存取 `users/{sub}`。chat 使用學生會的 Auth0 tenant（custom domain `auth.nthusa.tw`），staging / prod 各自一組 Application 與 API，audience 不同，staging 的 token 不能呼叫 prod 的 API。
 
 | 值 | 放在哪裡 |
 |---|---|
-| `AUTH0_DOMAIN`、`AUTH0_AUDIENCE`、`AUTH0_LINE_CONNECTION` | 環境設定檔（公開值；`AUTH0_LINE_CONNECTION` 只給前端用） |
+| `AUTH0_DOMAIN`、`AUTH0_AUDIENCE`、`AUTH0_LINE_CONNECTION` | 環境設定檔（公開值；`AUTH0_LINE_CONNECTION` 前後端共用） |
 | `AUTH0_CLIENT_ID`（後端） | Cloud Run 環境變數：`AUTH0_CLIENT_ID=... bash infra/bootstrap.sh infra/environments/<env>.conf`；之後重跑會沿用服務上的值 |
 | `AUTH0_CLIENT_ID`（前端 `config.json`） | GitHub repo variable `AUTH0_CLIENT_ID_STAGING` / `AUTH0_CLIENT_ID_PROD` |
 
-三個 Auth0 值缺一時：後端不啟用 Auth0（`/api` 一律 401，只有聊天室能用），前端的 `build_frontend.py` 直接失敗、CI 不部署。所以一個環境要先完成下面的 Auth0 設定，再部署這版程式。
+後端另需下列三個值。首次 bootstrap 用環境變數提供 `AUTH0_MANAGEMENT_DOMAIN`（原始 tenant 網域，例如 `example.jp.auth0.com`）與 `AUTH0_M2M_CLIENT_ID`，之後可沿用 Cloud Run 設定。`AUTH0_M2M_CLIENT_SECRET` 由 Secret Manager 的 `auth0-m2m-client-secret`（prod 加 `-prod`）注入，切勿放進 Hosting 或前端編譯參數。
 
 Auth0 Dashboard（每個環境各一次）：
 
@@ -79,17 +79,28 @@ Auth0 Dashboard（每個環境各一次）：
    - 對 Chat (staging)、Chat (prod)（以及要用 LINE 登入的其他學生會 Application）啟用。
    - LINE Developers 那邊在該 channel 的 Callback URL 加上 `https://auth.nthusa.tw/login/callback`（LIFF 的 Endpoint URL 不用改）。
    - 連線名稱（預設 `line`）就是環境設定檔的 `AUTH0_LINE_CONNECTION`。
-5. **Actions → Library → Create Action**（Login / Post Login，Node 22），貼上 [`auth0/post-login-nthusa-id.js`](auth0/post-login-nthusa-id.js)，Secrets 設 `CHAT_CLIENT_IDS`（兩個 Chat Application 的 Client ID，逗號分隔）與 `LINE_CONNECTIONS`（步驟 4 的連線名稱，`line`）。Deploy 後拖進 **Actions → Triggers → post-login**。**後端要求 token 帶 NTHUSA ID，Action 必須在部署這版後端之前生效**，否則 Auth0 登入一律 401。
+5. **Applications → Create Application → Machine to Machine**。staging 與 prod 各建一個，授權 Auth0 Management API，僅勾選 `read:users`。後端以 client credentials 取得權杖，audience 是 `https://<tenant 原始網域>/api/v2/`。SPA 持續使用原本的自訂網域與 Chat API audience。
+6. 在測試帳號驗證網頁登入、LIFF 登入與 LINE 反查。新版不依賴 Custom Action，舊服務停止後可從 Post Login 流程移除本專案舊 Action。tenant 由多個應用程式共用，請保留其他應用程式的設定。帳號綁定也會跨環境生效。
 
-LINE 帳號與 NTHUSA ID 的對應：token 帶 NTHUSA ID 綁定的 LINE userId（`https://nthusa.tw/line_user_id`）時，後端把它寫進 `identityLookup`，聊天室（webhook）就能找到同一個人；在 Auth0 換綁或解除時，下一次登入跟著更新。聊天室只查詢、不建立：沒有綁定 NTHUSA ID 的 LINE 使用者照常使用指令，但不會有任何個人資料，只計入每天的匿名總數（`usageStats`）。
+### 切換主鍵與合併帳號
 
-刪除資料後，同一個 NTHUSA ID 要過 10 分鐘（`REUSE_AFTER_DELETION`）才能重新開始：刪除前已在進行的請求可能晚到，太快在同一個 key 重建會讓它們寫進新帳號。staging 為了反覆測試設 `ACCOUNT_REUSE_DELAY_SECONDS=0`（立刻可重來）；prod 維持預設 600。
+測試期從空的聊天資料開始，無舊 `usr_…` 自動遷移。前後端同步使用第 1 版隱私權政策，切換前清除舊同意資料，避免誤用同版號的舊紀錄。請勿記錄可能含學號或 LINE ID 的文件路徑。
 
-和學生會中央驗證共用同一個 tenant，請注意：
-- post-login Action（例如 allowlist）會套用到 tenant 裡所有 Application，必須以 `event.client.client_id` 限定範圍，否則會擋住 chat 的使用者。
-- Auth0 的使用者與帳號連結是整個 tenant 共用的：在 staging 綁定或解除綁定，prod 也會生效（同一個 NTHUSA ID）。staging 只給測試人員使用。
-- 綁定登入方式的介面在後續 PR；在那之前不要在 Dashboard 手動連結 chat 使用者的帳號：被併入的帳號的 `app_metadata`（含它的 NTHUSA ID）會被 Auth0 丟掉，它在 chat 的資料就找不到了。
-- 隱私權政策（第 3 版起）已說明以 Google 經 Auth0 登入時的資料；LINE 經 Auth0 登入與綁定要在第 4 版補上，prod 在第 4 版發佈前不能部署這版。之後新增其他登入方式（例如 GitHub）時，也要先更新 `privacy.html` 並遞增 `PRIVACY_POLICY_VERSION`。
+日後合併帳號時，先確認使用者能驗證雙方登入方式，若只有一方有資料，優先選它為 primary。重新登入後確認 `sub` 與 LINE 反查均指向 primary。換綁只更新關聯，原帳號保留對話、偏好、同意和用量。兩邊都有資料時，不會自動合併或以 email、學號推斷所有權。
+
+### 清空測試聊天資料
+
+`scripts/reset_chat_data.py` 預設只列出各集合文件數，包含子集合。請先停寫並核對目標，清除無法復原。請勿對已有正式使用者的資料庫執行清空。
+
+```bash
+uv run python scripts/reset_chat_data.py --target staging
+# 確認是 nthusa-chatbot 的 (default) 測試資料庫才執行
+uv run python scripts/reset_chat_data.py --target staging --confirm 'nthusa-chatbot/(default)'
+```
+
+`--target` 必填，staging 對應 `(default)`，prod 對應 `prod`。雲端使用 ADC，指定模擬器時會拒絕雲端目標。`--target emulator` 僅接受本機模擬器，使用 `demo-chat-reset/(default)`。腳本只清除 `users`、`identityLookup`、`conversations`、`quotaCarryover`、`guestSessions`、`guestBudgets` 及其所有子集合，並再次核對空集合。保留 `modules`、匿名 `usageStats` 及 Auth0 帳號。
+
+上線前以 bootstrap 套用 `firestore.indexes.json` 的訪客 TTL 設定。每個 UTC 日的全站試用名額由 `GUEST_DAILY_SESSIONS` 控制（預設 100，可在環境設定檔覆寫）。
 
 ## 網域
 

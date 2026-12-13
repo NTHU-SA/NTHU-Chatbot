@@ -67,7 +67,8 @@
       try {
         localStorage.setItem(storageKey, preference);
         storageUnavailable = false;
-        document.getElementById("themeStatus").hidden = true;
+        const status = document.getElementById("themeStatus");
+        if (status) status.hidden = true;
       } catch (_) {
         storageFailed();
       }

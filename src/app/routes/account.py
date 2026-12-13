@@ -208,7 +208,7 @@ async def delete_me(request: Request, user: Principal = Depends(get_principal_fo
     刪除我的所有資料：對話與訊息、稱呼與系所、記憶、同意紀錄、使用紀錄、外部身分對應與帳號本身。
 
     1. 先把帳號標成 deleting：其他請求（其他實例在狀態快取過期後）一律被擋，只能再呼叫刪除；
-    2. 刪除對話與 user 資料，每一步都重新查詢確認清空；user 文件最後換成不含個資的墓碑；
+    2. 刪除對話與 user 資料，每一步都重新查詢確認清空；user 文件最後換成保留原主鍵、只含狀態與時間的墓碑；
     3. 再刪一次對話：涵蓋墓碑寫入前還在進行的請求建立的對話（之後建立的會自己撤銷）。
     沒刪乾淨時回 503 `deletion_incomplete`，帳號維持 deleting，使用者可以再呼叫一次。
     完成一段時間後（REUSE_AFTER_DELETION，可用 ACCOUNT_REUSE_DELAY_SECONDS 調整），同一個 NTHUSA ID 再登入會是全新的使用者（需要重新同意隱私權政策）。
