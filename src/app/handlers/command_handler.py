@@ -21,9 +21,8 @@ from src.app.handlers.postbacks import (
     decode,
     text_language,
 )
-from src.core.locale import choice_text, current_locale
+from src.core.locale import choice_text, current_locale, ui
 from src.core.locale import message as copy
-from src.core.locale import ui
 from src.modules.menu_translations import MENU_PROMPTS, MENUS, MODULES
 from templates.messages.flex_theme import carousel_message, menu_card, theme_signature
 from templates.messages.result_message import result_reply

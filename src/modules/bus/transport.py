@@ -222,9 +222,9 @@ async def bike_view(event):
         error = ""
 
     ids = {
-        (row.get("StationName") or {})
-        .get("Zh_tw", "")
-        .removeprefix("YouBike2.0_"): row.get("StationUID")
+        (row.get("StationName") or {}).get("Zh_tw", "").removeprefix("YouBike2.0_"): row.get(
+            "StationUID"
+        )
         for row in stations
         if row.get("StationUID")
     }

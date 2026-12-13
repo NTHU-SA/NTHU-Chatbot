@@ -7,9 +7,8 @@ from unittest.mock import AsyncMock, patch
 from src.app.handlers.command_handler import command_handler
 from src.app.handlers.postbacks import decode
 from src.core.locale import current_locale
-from src.modules import dining, laundry
+from src.modules import dining, laundry, sports
 from src.modules import map as campus_map
-from src.modules import sports
 from src.modules.bus import bus
 from src.modules.library import library
 from src.utils import announcecrawler

@@ -763,7 +763,10 @@ def test_consecutive_runs_of_a_route_become_one_group():
 
     assert route_groups(
         [view("182", "往北大橋"), view("182", "往高鐵"), view("2", "往火車站")]
-    ) == [("182", [("往北大橋", "約 1 分"), ("往高鐵", "約 1 分")]), ("2", [("往火車站", "約 1 分")])]
+    ) == [
+        ("182", [("往北大橋", "約 1 分"), ("往高鐵", "約 1 分")]),
+        ("2", [("往火車站", "約 1 分")]),
+    ]
 
 
 async def test_coach_intro_uses_oldest_valid_stamp_in_either_direction(monkeypatch):

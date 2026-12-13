@@ -45,7 +45,7 @@ def shuttle(line, minute, note="", vehicle="large-sized_bus"):
         "arrive_time": f"12:{minute:02d}",
         "dep_info": {
             "line": line,
-            "time": f"12:{minute-5:02d}",
+            "time": f"12:{minute - 5:02d}",
             "dep_stop": "北校門口",
             "description": note,
             "bus_type": vehicle,
@@ -266,7 +266,7 @@ async def language_samples(lang):
         "@公車/校巴公告",
     )
 
-    entries = [{"title": f"圖書館公告（示範）{i+1}", "pubDate": "2026-12-07"} for i in range(11)]
+    entries = [{"title": f"圖書館公告（示範）{i + 1}", "pubDate": "2026-12-07"} for i in range(11)]
     for page in (1, 2):
         await command(
             f"news-{page}",

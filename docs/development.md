@@ -9,7 +9,7 @@
 
 ```powershell
 uv sync --locked                  # 依 uv.lock 建立 .venv（含 dev 與 test group）
-uv run pre-commit install         # 之後每次 commit 自動跑 isort、Black、Ruff
+uv run pre-commit install         # 之後每次 commit 自動跑 Ruff 與鎖檔檢查
 if (-not (Test-Path .env)) { Copy-Item .env.template .env }  # 填入 LINE、LIFF、LLM 設定
 ```
 
@@ -57,7 +57,7 @@ pytest（`asyncio_mode = "auto"`；共用 fixture 在 `tests/conftest.py`，假�
 
 ```powershell
 uv run pytest -q --cov
-uv run pre-commit run --all-files   # isort、Black（格式）、Ruff（只做 lint）、uv.lock 檢查
+uv run pre-commit run --all-files   # Ruff lint、import 排序、格式與 uv.lock 檢查
 node --test tests\frontend_theme.test.cjs tests\frontend_navigation.test.cjs tests\frontend_ui.test.cjs tests\frontend_flex_preview.test.cjs tests\auth0_action.test.cjs
 ```
 
@@ -77,7 +77,7 @@ npx firebase-tools emulators:exec --only firestore --project demo-nthu-chatbot "
 ## CI
 
 `.github/workflows/ci.yml` 在每個 PR、每次 push 到 `main` 與每個版本 tag 執行：
-`uv sync --locked` → pre-commit（isort、Black、Ruff、uv.lock）→ 前端 Node 測試
+`uv sync --locked` → pre-commit（Ruff lint、import 排序、格式、uv.lock）→ 前端 Node 測試
 （`node --test tests/*.test.cjs`）→ 在 Firestore emulator 下執行 `pytest --cov`；
 另一個 job 建置正式映像並確認 `/ping` 會回應（smoke test）。
 push 時測試通過後再部署前端（`main` → staging、tag → prod）。

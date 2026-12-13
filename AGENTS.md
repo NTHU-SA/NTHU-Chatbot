@@ -23,7 +23,7 @@ FastAPI 後端、原生 JS / LIFF 前端、OpenAI Agents SDK、NTHU Data MCP 與
 
 - 保留既有 `src/{app,application,core,infrastructure}` 分層，不為符合新專案目錄慣例而搬移整個 repo。資料模型與儲存介面在 `src/application/`；記憶體與 Firestore 實作須維持相同行為。
 - Python 版本由 `.python-version` 指定（3.15）。依賴只用 `pyproject.toml` + `uv.lock`；用 `uv add` / `uv lock` 更新，禁止手動編輯鎖定檔或新增另一套 requirements.txt。
-- 格式使用 Black（行寬 100），import 順序交給 isort（black profile），Ruff 只做 lint，不當第二個 formatter。設定在 `pyproject.toml`，本機與 CI 共用 `.pre-commit-config.yaml`。
+- Python lint、import 順序與格式一律使用 Ruff（行寬 100）。設定在 `pyproject.toml`，本機與 CI 共用 `.pre-commit-config.yaml`。
 - 前端是原生 JS ES modules，無建置工具；沿用現有 CSS tokens、頁內 SVG 與共用元件，不為一般介面修改新增 UI 套件或字型下載。
 - 修改 system prompt 時同步遞增 `src/infrastructure/ai/prompts.py` 的 `PROMPT_VERSION`。修改隱私權政策或蒐集範圍時，同步更新 `frontend/privacy.html` 與 `src/core/privacy.py` 的 `PRIVACY_POLICY_VERSION`。
 - 保留既有 LINE URI、postback、message、Quick Reply 與分頁行為，尤其舊 postback 的相容轉換；校園資料格式與公車路線規則見[校園 API](docs/campus-api.md)。
