@@ -10,9 +10,10 @@ LINE 聊天室 ──webhook──▶ Cloud Run /callback
                           └─ 其他文字 → 回一顆按鈕，開啟 LIFF 並帶入問題（同一顆按鈕永遠回到同一串對話）
 
 對話網頁（Firebase Hosting：frontend/；LINE 裡以 LIFF 開啟，一般瀏覽器也能用）
-   │  CORS · Authorization: Bearer <Auth0 access token> · X-Auth-Provider: auth0
-   │    LINE 裡：直接帶到 Auth0 的 LINE 連線；一般瀏覽器：Universal Login
-   │    （都是 Authorization Code + PKCE；token 帶 NTHUSA ID）
+   │  訪客：試用憑證 → /api/guest（獨立儲存，無個人化工具）
+   │  會員：CORS · Authorization: Bearer <Auth0 access token> · X-Auth-Provider: auth0
+   │    先檢查 Auth0 登入狀態，沒有時 LINE 走 LINE 連線，瀏覽器顯示登入或訪客體驗
+   │    （都是 Authorization Code + PKCE；token 的 sub 是主帳號 user_id）
    ▼
 Cloud Run /api/* ──▶ AgentRunner（OpenAI Agents SDK）
    │                  ├─ MCP: NTHU Data（唯讀校園工具）
@@ -26,7 +27,7 @@ Cloud Run /api/* ──▶ AgentRunner（OpenAI Agents SDK）
 
 - **聊天室只做「reply token 一定來得及」的事**；AI 對話在 LIFF 網頁進行（多個對話、串流、即時顯示正在查什麼）。群組裡只用 `@` 指令，不讀取私人對話。
 - **前後端分離**：頁面由 Hosting 的 CDN 提供，頁面的 CSP 設在 Hosting；前端直接以 CORS 呼叫 Cloud Run。不使用 Hosting rewrite 轉到 Cloud Run，因為 rewrite 有 60 秒上限，會切斷較長的 SSE 回覆。
-- **身分**：登入只有 Auth0 一條路（LINE 裡也是），access token 簽給這個 API，後端以 JWKS 本地驗證。身分是 token 裡的 NTHUSA ID，所有資料都以它為 key。聊天室不需要登入：LINE userId 綁定了 NTHUSA ID 才對得到人，沒綁定的人不會有任何個人資料。
+- **身分**：登入只有 Auth0 一條路（LINE 裡也是），access token 簽給這個 API，後端以 JWKS 本地驗證。會員資料以驗證過的主帳號 `sub` 為 key。聊天室不需要登入：LINE userId 綁定了 NTHUSA ID 才對得到人，沒綁定的人不會有任何個人資料。
 - 輸入「說明」、「help」或 `@說明` 會回使用說明泡泡（指令清單依 `bot_config.yaml` 自動產生）。
 - webhook 等事件處理完才回應；非關鍵寫入（聊天室每天的匿名總數）與請求並行，回應前收尾，不留會被 Cloud Run 暫停的背景工作。
 
@@ -38,6 +39,7 @@ bot_config.yaml                   @ 指令模組與中文前綴對照
 src/core/config.py                Settings（全部從環境變數讀取，格式不符時啟動失敗）
 src/app/__init__.py               create_app()、lifespan 組裝 app.state
 src/app/routes/callback.py        LINE webhook
+src/app/routes/guest.py           /api/guest、短期對話與試用額度
 src/app/routes/chat.py            /api/sessions…（LIFF 對話，SSE）
 src/app/routes/account.py         /api/me、同意紀錄、個人資料、刪除我的資料
 src/app/auth/                     Authenticator（Auth0）、NTHUSA ID → user、LINE 綁定的對應、限流
@@ -69,12 +71,14 @@ Firestore Native mode，由 `infra/bootstrap.sh` 建立；staging 用 `(default)
 區域建立後不能更換。資料設計原則：
 **高頻一起讀的放同一份文件、持續增長的用 subcollection、需要跨 user 查詢的放 top-level、歷史資料保留版本**。
 
-### NTHUSA ID 就是 user id
+### Auth0 主帳號與 LINE 綁定
 
-所有資料都以 NTHUSA ID 為主鍵（`users/{NTHUSA ID}`）：post-login Action 產生的 `usr_` + ULID，
-學生會跨系統共用、staging 與 prod 相同，建立後不會變。它只來自驗證過的 Auth0 access token，
-不是 Auth0 的 `sub`（連結帳號時會變）。LINE、Google 等登入方式都在 Auth0 裡，綁定也在 Auth0 進行
-（介面在後續 PR）；之後加別的登入方式，資料層不用改。
+本專案中的 NTHUSA ID 指 Auth0 主帳號完整的 `user_id`，由通過驗簽的 access token 的
+`sub` 取得。例如 `oauth2|nthu|example`，不截取學號，不讀取 `userid`、`uuid`、
+`identities[0].user_id` 或舊的 `https://nthusa.tw/usr`。
+從 chat.nthusa.tw 登入不需要先綁 LINE。不同登入方式只要得到相同的 `sub`，就使用同一份資料。
+若 Auth0 合併帳號後改用另一個主帳號，原帳號的資料仍留在原主鍵，
+詳見[切換主鍵與合併帳號](../infra/README.md#切換主鍵與合併帳號)。
 
 ```text
 請求 → Auth0Authenticator（X-Auth-Provider: auth0；未知的一律 401）→ NTHUSA ID（+ 綁定的 LINE userId）
@@ -85,19 +89,30 @@ webhook → LINE userId → identityLookup/{sha256(line:U…)} → NTHUSA ID（�
 ```
 
 - 第一次登入以一次原子寫入建立 user 與它的 `identities/nthusa`（`create()`，已存在就失敗）；同一個 ID 同時進來也只會建立一次。
-- token 帶 NTHUSA ID 綁定的 LINE userId（`https://nthusa.tw/line_user_id`）時，以 Auth0 為準同步 `identityLookup`：綁了就對應過來（原本屬於別的 user 就從那邊移除，對方的資料不動），換綁取代，解除就移除；每次變動寫入 `auditLog`。同一個綁定每個實例 10 分鐘只同步一次。
-- `identityLookup` 的文件 ID 是雜湊值：LINE userId 不會出現在文件路徑、Console 與 log；原始值只存在 `users/{uid}/identities/line`。API 不回傳任何 ID。
+- 後端以唯讀 M2M 呼叫 Management API 的 `GET /api/v2/users/{URL 編碼後的 sub}`，比對主帳號、封鎖狀態與 LINE connection，依 `identities` 同步 `identityLookup`：綁了就對應過來（原本屬於別的 user 就從那邊移除，對方的資料不動），換綁取代，解除就移除；每次變動寫入 `auditLog`。同一個綁定每個實例 60 秒內只同步一次。
+- `identityLookup` 的文件 ID 是雜湊值。`users/{uid}/identities/line` 的 `providerUserId` 是 LINE userId，`linked_nthusa_id` 是完整的 Auth0 主帳號 `sub`，與反查索引在同一筆交易更新。主鍵本身可能含學號或 LINE userId（如 `line|U…`），文件路徑與 `userId` 欄位均視為個資。不要寫進 log 或回傳前端。
 - 聊天室（webhook）只查詢、不建立：沒有綁定的 LINE 使用者照常使用指令，但不寫入任何個人資料；群組裡的發言者連查詢都不做。使用量只記每天的匿名總數（`usageStats`）。
 - 刪除資料後，同一個 NTHUSA ID 要過 `REUSE_AFTER_DELETION`（10 分鐘；staging 以 `ACCOUNT_REUSE_DELAY_SECONDS=0` 關閉）才能重新開始（期間回 403 `account_deleted`）：刪除前已在進行的請求可能晚到，它們靠讀到 deleted 自己撤銷；太快在同一個 key 重建，會讓它們留在新帳號裡。
 - Auth0 的環境設定見 [部署文件](../infra/README.md#auth0nthusa-id-登入)。
+
+### 訪客試用
+
+一般瀏覽器沒有可用的 Auth0 工作階段時顯示登入或訪客體驗。LIFF 會先嘗試靜默登入，失敗時走 Auth0 LINE 連線。網頁和 LINE 內建瀏覽器可能使用不同的 Cookie 儲存區。訪客與會員使用不同端點，不能用訪客憑證讀寫會員資料。
+
+1. 訪客同意政策後以 `POST /api/guest` 送出版本號，伺服器核對後發給 256 位元隨機憑證。分頁以 sessionStorage 暫存，儲存被停用時只保留在記憶體。重新整理會用 `GET /api/guest` 取回剩餘次數與訊息。
+2. `POST /api/guest/messages` 先檢查憑證、期限和政策版本，用文件版本防止並行覆寫。每次呼叫模型前扣一次，重試也計入。每段最多 5 次，額滿可閱讀已有回覆並登入。會員和訪客共用 SSE 與工具限制，訪客沒有個人化工具。
+3. `DELETE /api/guest` 刪除單份試用文件。登入不會匯入訪客對話。試用從建立起算 24 小時，過期立即拒絕，Firestore TTL 非同步清除。
+4. 匿名試用無法可靠識別自然人。配額以試用憑證為單位，另有每實例的來源請求限流與跨實例的每日核發上限 `GUEST_DAILY_SESSIONS`，預設 100 份。
 
 ### Firestore 路徑
 
 | 路徑 | 資料 |
 | --- | --- |
+| `guestSessions/{sha256(token)}` | 單段對話及最多 10 則純文字訊息、`used`、`busyUntil`、`policy`、`acceptedAt`、`expiresAt`（TTL 24 小時）。不存會員 ID、個人化資料或明文憑證 |
+| `guestBudgets/{YYYY-MM-DD}` | 全站每日核發試用份數，UTC 日界，TTL 2 天 |
 | `identityLookup/{sha256(line:U…)}` | 綁定的 LINE → `userId`（NTHUSA ID）、`provider`、`createdAt` |
-| `quotaCarryover/{sha256(nthusa:usr_…)}` | 刪除帳號時保留當日 AI 用量：`day`、`count`、`expiresAt`（TTL 2 天）。同一個 NTHUSA ID 當天重建帳號時沿用，避免以刪除帳號重置每日上限 |
-| `users/{uid}` | uid 是 NTHUSA ID。`status`（active / blocked / deleting / deleted；deleted 只剩不含個資的墓碑：`deletedAt`、`expiresAt` TTL）、`displayName`、`pictureUrl`、`createdAt`、`updatedAt`、`lastActiveAt`、`lastConversationId`、`conversationCount` |
+| `quotaCarryover/{sha256(nthusa:sub)}` | 刪除帳號時保留當日 AI 用量：`day`、`count`、`expiresAt`（TTL 2 天）。同一個 NTHUSA ID 當天重建帳號時沿用，避免以刪除帳號重置每日上限 |
+| `users/{uid}` | uid 是完整 Auth0 `sub`。`status`（active / blocked / deleting / deleted；deleted 保留原主鍵及墓碑欄位：`deletedAt`、`expiresAt` TTL）、`displayName`、`pictureUrl`、`createdAt`、`updatedAt`、`lastActiveAt`、`lastConversationId`、`conversationCount` |
 | `users/{uid}/identities/{nthusa\|line}` | `providerUserId`、`linkedAt`、`lastLoginAt`、`metadata`（nthusa：`liff`{os、appVersion、language}，前端從 user agent 自報，不參與授權。前端不初始化 LIFF SDK，所以不收 contextType、friendshipStatus 與 contextId） |
 | `users/{uid}/consents/{type}_v{version}` | 同意紀錄：`status`（accepted）、`acceptedAt`、`source`；每個版本一份，不覆蓋 |
 | `users/{uid}/preferences/{nickname\|department}` | `value`、`source`（user：設定頁；assistant：對話中由 AI 記下）、`updatedAt` |
@@ -112,7 +127,7 @@ webhook → LINE userId → identityLookup/{sha256(line:U…)} → NTHUSA ID（�
 | `usageStats/{YYYY-MM-DD}` | 聊天室每天的匿名總數：`messages`、`postbacks`、`follows`、`unfollows`、`modules`{moduleId}；不含任何使用者識別資料 |
 | `modules/{moduleId}` | `enabled: false` 暫停某個 `@` 指令模組（沒有文件代表啟用；快取 60 秒；沒有後台時在 Console 開關）。新手任務轉跑的功能也依該功能自己的開關 |
 
-- 每則訊息一份文件，不存成 array；讀取對話與訊息一律比對 `userId`，別人的對話當作不存在。
+- 會員每則訊息一份文件；讀取對話與訊息一律比對 `userId`，別人的對話當作不存在。
 - `tokenUsage`、`model`、`promptVersion`、`latencyMs` 只存在資料庫供成本與品質分析，不回傳前端。
 - 建立對話與首次登入不用「先讀再寫」的交易（多個並行請求會互卡讀鎖升級）：改用 create-only 的 batch 與帶前置條件的刪除。
 - 規則（全部拒絕）、複合索引、大型欄位的索引豁免與 TTL 都由 `infra/bootstrap.sh` 依 `firestore.rules`、`firestore.indexes.json` 套用。

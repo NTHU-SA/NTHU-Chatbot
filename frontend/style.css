@@ -449,6 +449,12 @@ button:disabled { cursor: not-allowed; }
 .consent-card .btn { width: 100%; margin-top: var(--space-1); }
 .consent-note { color: var(--muted); font-size: var(--text-sm); margin: var(--space-3) 0 0; text-align: center; }
 
+.entry-card { text-align: center; }
+.entry-card #entryHint { margin: 0 auto var(--space-5); line-height: 1.6; color: var(--muted); text-wrap: balance; }
+.entry-card .btn + .btn { margin-top: var(--space-3); }
+.entry-card .consent-note { line-height: 1.6; text-wrap: balance; }
+.btn.guest-login { padding: var(--space-2) var(--space-4); font-size: var(--text-sm); }
+
 /* ---- profile ---- */
 .profile-dialog { width: min(var(--dialog-width), calc(100% - var(--space-8))); }
 .profile-dialog h2 { font-size: var(--text-xl); margin: 0 0 var(--space-2); }

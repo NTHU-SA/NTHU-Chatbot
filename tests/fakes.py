@@ -12,9 +12,9 @@ from src.core.config import Settings
 from src.infrastructure.ai.agent_runner import AgentEvent
 
 TEST_LIFF_ID = "1234567890-abcdefgh"
-# NTHUSA ID（user id）：usr_ + 26 碼 ULID
-TEST_USR = "usr_01K7AJTESTTESTTESTTESTTEST"
-OTHER_USR = "usr_01K7B2SECNDSECNDSECNDSECND"
+# Auth0 主帳號的完整 user_id
+TEST_USR = "oauth2|nthu|test-user"
+OTHER_USR = "google-oauth2|other-user"
 TEST_IDENTITY = VerifiedIdentity(
     provider=NTHUSA_PROVIDER, provider_user_id=TEST_USR, display_name="測試者"
 )

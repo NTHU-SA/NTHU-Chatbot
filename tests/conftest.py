@@ -12,6 +12,7 @@ from src.app.auth.rate_limit import RateLimiter
 from src.app.auth.service import IdentityService
 from src.application.services.chat_store import MemoryChatStore
 from src.application.services.departments import DepartmentDirectory
+from src.application.services.guest_store import MemoryGuestStore
 from src.application.services.module_registry import StaticModuleRegistry
 from src.application.services.usage_stats import MemoryUsageStats
 from src.application.services.user_store import MemoryUserStore
@@ -42,6 +43,8 @@ def chat_app(runner):
     """
     app = create_app()
     app.state.settings = make_settings(daily_message_limit=3)
+    app.state.guest_store = MemoryGuestStore()
+    app.state.guest_limiter = RateLimiter(rate_per_minute=2, burst=4)
     app.state.store = MemoryChatStore()
     app.state.user_store = MemoryUserStore()
     app.state.identity_service = IdentityService(app.state.user_store)

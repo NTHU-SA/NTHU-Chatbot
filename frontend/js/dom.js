@@ -39,6 +39,8 @@ export const el = {
 
 export const state = {
   sessions: [],
+  guest: false,
+  remaining: null,
   current: null, // session id
   busy: false,
   loading: false,
@@ -118,7 +120,7 @@ export function updateScrollButton() {
 }
 
 export function updateControls() {
-  el.sendBtn.disabled = state.busy || state.loading || !el.input.value.trim();
+  el.sendBtn.disabled = state.remaining === 0 || state.busy || state.loading || !el.input.value.trim();
   el.newBtn.disabled = state.busy || state.loading;
   $("languageSelect").disabled = state.busy || state.loading;
   el.composer.classList.toggle("busy", state.busy);

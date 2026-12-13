@@ -1,4 +1,4 @@
-"""LIFF 對話 API。每個端點都需要驗證過的登入 token；前端設定改由 Hosting 的 config.json 提供。"""
+"""LIFF 對話 API。會員端點需要驗證過的登入 token；前端設定改由 Hosting 的 config.json 提供。"""
 
 from __future__ import annotations
 
@@ -150,6 +150,19 @@ def _retried_message(history: list[Message], retry_of: str | None, text: str) ->
     return last
 
 
+def message_text(body: SendMessageRequest, settings: Settings) -> str:
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "empty message")
+    if len(text) > settings.max_message_chars:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            f"message too long (max {settings.max_message_chars} chars)",
+        )
+
+    return text
+
+
 @router.post("/sessions/{session_id}/messages")
 async def send_message(
     session_id: str,
@@ -163,15 +176,7 @@ async def send_message(
     users = _users(request)
     runner = _runner(request)
 
-    text = body.text.strip()
-    if not text:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "empty message")
-    if len(text) > settings.max_message_chars:
-        raise HTTPException(
-            status.HTTP_413_CONTENT_TOO_LARGE,
-            f"message too long (max {settings.max_message_chars} chars)",
-        )
-
+    text = message_text(body, settings)
     session = await _owned_session(store, user, session_id)
     # 訊息會交給 LLM 處理：必須先同意目前版本的隱私權政策
     await require_consent(request, user)
@@ -212,27 +217,39 @@ async def send_message(
     if session.message_count == 0 and session.title == DEFAULT_TITLE:
         await store.rename_session(user.user_id, session_id, text[:30])
 
+    async def save_reply(data):
+        usage = data.get("usage")
+        meta = MessageMeta(
+            model=settings.openai_model,
+            prompt_version=PROMPT_VERSION,
+            token_usage=TokenUsage(**usage) if usage else None,
+            latency_ms=int((time.monotonic() - started) * 1000),
+        )
+        saved = await store.add_message(
+            user.user_id,
+            session_id,
+            "assistant",
+            data["content"][: settings.max_output_chars],
+            [ToolCall(**tc) for tc in data["tool_calls"]],
+            meta,
+        )
+        return saved
+
+    return chat_response(
+        runner, history, text, context, {"id": user_message.id}, save_reply, writes.drain
+    )
+
+
+def chat_response(runner, history, text, context, receipt, save_reply, finish):
+    """會員與訪客共用相同的串流、逾時及錯誤處理，寫入目標由呼叫端決定。"""
+
     async def event_stream() -> AsyncIterator[str]:
-        yield _sse("user_message", {"id": user_message.id})
         try:
+            yield _sse("user_message", receipt)
             async with asyncio.timeout(AGENT_DEADLINE_SECONDS):
                 async for event in runner.stream(history, text, context):
                     if event.type == "done":
-                        usage = event.data.get("usage")
-                        meta = MessageMeta(
-                            model=settings.openai_model,
-                            prompt_version=PROMPT_VERSION,
-                            token_usage=TokenUsage(**usage) if usage else None,
-                            latency_ms=int((time.monotonic() - started) * 1000),
-                        )
-                        saved = await store.add_message(
-                            user.user_id,
-                            session_id,
-                            "assistant",
-                            event.data["content"][: settings.max_output_chars],
-                            [ToolCall(**tc) for tc in event.data["tool_calls"]],
-                            meta,
-                        )
+                        saved = await save_reply(event.data)
                         # usage 只存進資料庫，不送前端
                         yield _sse("done", {"id": saved.id, "content": saved.content})
                     else:
@@ -245,7 +262,7 @@ async def send_message(
                 "error", {"code": "service_error", "message": "系統暫時無法回應，請稍後再試。"}
             )
         finally:
-            await writes.drain()
+            await finish()
 
     return StreamingResponse(
         event_stream(),

@@ -18,17 +18,19 @@ from linebot.v3.messaging import AsyncApiClient, AsyncMessagingApi, Configuratio
 from linebot.v3.webhook import WebhookParser
 from loguru import logger
 
-from src.app.auth.auth0 import Auth0Authenticator
+from src.app.auth.auth0 import Auth0Authenticator, Auth0Directory
 from src.app.auth.rate_limit import RateLimiter
 from src.app.auth.service import IdentityService
 from src.application.services.chat_store import MemoryChatStore
 from src.application.services.departments import DepartmentDirectory
+from src.application.services.guest_store import MemoryGuestStore
 from src.application.services.module_registry import StaticModuleRegistry
 from src.application.services.usage_stats import MemoryUsageStats
 from src.application.services.user_store import MemoryUserStore
 from src.core.config import Settings, parse_cors_origins
 from src.infrastructure.ai.agent_runner import AgentRunner
 from src.infrastructure.firebase.chat_store import FirestoreChatStore
+from src.infrastructure.firebase.guest_store import FirestoreGuestStore
 from src.infrastructure.firebase.module_registry import FirestoreModuleRegistry
 from src.infrastructure.firebase.usage_stats import FirestoreUsageStats
 from src.infrastructure.firebase.user_store import FirestoreUserStore
@@ -70,6 +72,10 @@ async def lifespan(app: FastAPI):
         ):
             app.state.parser = WebhookParser(settings.line_channel_secret)
             app.state.messaging_api = AsyncMessagingApi(line_client)
+            app.state.guest_store = (
+                FirestoreGuestStore(database) if database is not None else MemoryGuestStore()
+            )
+            app.state.guest_limiter = RateLimiter(rate_per_minute=2, burst=4)
             app.state.store = store
             app.state.user_store = user_store
             app.state.module_registry = module_registry
@@ -83,7 +89,17 @@ async def lifespan(app: FastAPI):
                 logger.warning("Auth0 is not configured; all /api requests will be rejected")
             else:
                 app.state.authenticators["auth0"] = Auth0Authenticator(
-                    settings.auth0_domain, settings.auth0_audience, settings.auth0_client_id, http
+                    settings.auth0_domain,
+                    settings.auth0_audience,
+                    settings.auth0_client_id,
+                    http,
+                    Auth0Directory(
+                        http,
+                        settings.auth0_management_domain,
+                        settings.auth0_m2m_client_id,
+                        settings.auth0_m2m_client_secret,
+                        settings.auth0_line_connection,
+                    ),
                 )
             app.state.rate_limiter = RateLimiter()
             app.state.agent_runner = runner
@@ -99,7 +115,7 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     from .middleware import add_cors, security_headers
-    from .routes import account, base, callback, chat
+    from .routes import account, base, callback, chat, guest
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.middleware("http")(security_headers)
@@ -109,4 +125,5 @@ def create_app() -> FastAPI:
     app.include_router(callback.router)
     app.include_router(account.router)
     app.include_router(chat.router)
+    app.include_router(guest.router)
     return app

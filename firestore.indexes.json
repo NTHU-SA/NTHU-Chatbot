@@ -18,6 +18,9 @@
     }
   ],
   "fieldOverrides": [
+    {"collectionGroup": "guestSessions", "fieldPath": "messages", "indexes": []},
+    {"collectionGroup": "guestSessions", "fieldPath": "expiresAt", "ttl": true, "indexes": []},
+    {"collectionGroup": "guestBudgets", "fieldPath": "expiresAt", "ttl": true, "indexes": []},
     {"collectionGroup": "messages", "fieldPath": "content", "indexes": []},
     {"collectionGroup": "messages", "fieldPath": "toolCalls", "indexes": []},
     {"collectionGroup": "messages", "fieldPath": "tokenUsage", "indexes": []},

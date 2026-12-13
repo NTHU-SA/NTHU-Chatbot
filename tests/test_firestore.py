@@ -5,7 +5,6 @@ Firestore 實作的測試。
 """
 
 import asyncio
-import secrets
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
@@ -95,12 +94,9 @@ def chats(db):
     return FirestoreChatStore(db)
 
 
-CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-
-
 def nthusa(display_name="測試者") -> VerifiedIdentity:
-    """每個測試用隨機的 NTHUSA ID，避免互相干擾。"""
-    usr = "usr_" + "".join(secrets.choice(CROCKFORD) for _ in range(26))
+    """每個測試用不同的 Auth0 user_id，避免互相干擾。"""
+    usr = f"oauth2|nthu|{uuid4().hex}"
     return VerifiedIdentity(
         provider=NTHUSA_PROVIDER, provider_user_id=usr, display_name=display_name
     )
@@ -186,7 +182,12 @@ async def test_sync_identity_follows_the_idp(db, users):
     assert await users.find_user(line_1) == alice
     lookup = await doc(db, f"identityLookup/{lookup_key('line', line_1.provider_user_id)}")
     assert line_1.provider_user_id not in str(lookup)  # 原始 LINE userId 不存在 lookup
-    assert await users.sync_identity(alice, "line", line_1) is None  # 已對應：不變
+    ref = db.document(f"users/{alice}/identities/line")
+    original = (await ref.get()).to_dict()
+    assert original["linked_nthusa_id"] == alice
+    await ref.update({"linked_nthusa_id": firestore.DELETE_FIELD})
+    assert await users.sync_identity(alice, "line", line_1) is None
+    assert (await ref.get()).to_dict() == original
 
     assert await users.sync_identity(bob, "line", line_1) == alice
     assert await users.find_user(line_1) == bob
@@ -198,6 +199,7 @@ async def test_sync_identity_follows_the_idp(db, users):
     assert await users.find_user(line_2) == bob
     record = await doc(db, f"users/{bob}/identities/line")
     assert record["providerUserId"] == line_2.provider_user_id
+    assert record["linked_nthusa_id"] == bob
 
     assert await users.sync_identity(bob, "line", None) is None  # 在 Auth0 解除綁定
     assert await users.find_user(line_2) is None
@@ -472,7 +474,7 @@ async def test_delete_user_leaves_nothing_behind(db, users, chats):
     await delete_everything(users, chats, user_id)
 
     tombstone = await doc(db, f"users/{user_id}")
-    assert set(tombstone) == {"status", "deletedAt", "expiresAt"}  # 不含任何個資
+    assert set(tombstone) == {"status", "deletedAt", "expiresAt"}  # 原主鍵下只剩刪除狀態與時間
     assert tombstone["status"] == "deleted"
     assert [c async for c in db.document(f"users/{user_id}").collections()] == []
     assert await doc(db, f"identityLookup/{lookup_key('line', bound.provider_user_id)}") is None

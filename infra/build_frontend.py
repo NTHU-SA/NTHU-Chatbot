@@ -83,7 +83,7 @@ def auth0_config(conf: dict[str, str]) -> dict[str, str]:
 
 
 def content_security_policy(api_origin: str, auth0_domain: str) -> str:
-    # Auth0：token / userinfo 走 connect-src；頁面重新載入後的靜默登入用隱藏 iframe（frame-src）
+    # Auth0：token 走 connect-src；頁面重新載入後的靜默登入用隱藏 iframe（frame-src）
     auth0 = f" https://{auth0_domain}"
     avatars = " " + " ".join(AVATAR_HOSTS)
     directives = [

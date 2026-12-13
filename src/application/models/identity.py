@@ -1,10 +1,9 @@
 """
 身分相關的資料模型。
 
-所有資料都以 NTHUSA ID（Auth0 post-login Action 產生的 `usr_<ULID>`，學生會跨系統共用、
-staging 與 prod 相同）為主鍵：`users/{NTHUSA ID}`。它只來自驗證過的 Auth0 access token。
-LINE 是綁定在 NTHUSA ID 上的外部身分：原始 LINE userId 只存在 `users/{uid}/identities/line`，
-webhook 查詢用的 `identityLookup` 文件 ID 是雜湊值，避免外部 ID 出現在文件路徑、Console 與 log。
+本服務以驗證過的 Auth0 access token 的完整 sub（主帳號 user_id）為主鍵。
+LINE webhook 透過雜湊的 identityLookup 查詢此主鍵。主帳號本身是 LINE 時，
+sub 也含 LINE userId，因此文件路徑屬於個人資料，不可記錄在 log。
 """
 
 from __future__ import annotations
@@ -34,7 +33,7 @@ class VerifiedIdentity:
     已由 provider 驗證過的外部身分。
 
     只能由 Authenticator 建立：`provider_user_id` 來自驗證過的 token，前端無法自行宣稱。
-    `linked` 是同一個 token 裡 IdP 保證屬於同一個人的其他身分（NTHUSA ID 綁定的 LINE），
+    `linked` 是後端從 Auth0 Management API 取得的其他身分（NTHUSA ID 綁定的 LINE），
     由 IdentityService 對應到同一個 user，讓 LINE webhook 找得到這個人。
     """
 
@@ -49,7 +48,7 @@ class VerifiedIdentity:
 class Principal:
     """通過驗證的請求者。`user_id` 是 NTHUSA ID；路由、限流、額度都只認它。"""
 
-    user_id: str
+    user_id: str = field(repr=False)
     provider: str
     display_name: str | None = None
     picture_url: str | None = None
@@ -59,7 +58,7 @@ class Principal:
 # - active：正常
 # - blocked：管理者封鎖
 # - deleting：使用者要求刪除、資料清除中（只允許再次呼叫刪除，讓失敗時可以重試）
-# - deleted：資料已清除，只留下不含個資的墓碑（TTL 過期後自動消失）；同一個 NTHUSA ID 隔一段時間
+# - deleted：資料已清除，只留下以原主鍵命名的墓碑（TTL 過期後自動消失）；同一個 NTHUSA ID 隔一段時間
 #   （REUSE_AFTER_DELETION）再登入，會在同一個 key 重建一個空白的 user
 ACTIVE = "active"
 BLOCKED = "blocked"

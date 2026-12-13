@@ -2,7 +2,7 @@ import { applyLocale, entryPath, language, samePath, t } from "./locale.js";
 
 // Sign-in. Every sign-in goes through Auth0 (Authorization Code + PKCE) and sends an
 // Auth0 access token for this environment's API (provider "auth0"); the token carries the
-// NTHUSA ID, which is the user's id in the backend. In an ordinary browser the user picks
+// primary Auth0 user_id in sub. In an ordinary browser the user picks
 // a login method on Universal Login; inside the LINE app the page goes straight to Auth0's
 // LINE connection (config auth0.lineConnection), whose channel is in the bot's LINE
 // Provider, so LINE itself signs the user in. The backend verifies every token.
@@ -13,7 +13,7 @@ import { applyLocale, entryPath, language, samePath, t } from "./locale.js";
 
 const AUTH0_SDK = "../vendor/auth0-spa-js.production.esm.js";
 const AUTH0_WORKER = "./vendor/auth0-spa-js.worker.production.js";
-// Errors that just mean "no usable session": send the user to the login page.
+// The browser can offer a guest trial if silent authentication finds no usable session.
 const LOGIN_NEEDED = new Set([
   "login_required", "consent_required", "interaction_required", "missing_refresh_token",
 ]);
@@ -37,7 +37,7 @@ function restoreLiffState() {
   if (state) history.replaceState(null, "", entryPath(new URL(location.href)));
 }
 
-async function loginWithAuth0() {
+export async function loginWithAuth0() {
   await auth0.loginWithRedirect({
     appState: { returnTo: location.pathname + location.search },
     authorizationParams: {
@@ -90,13 +90,14 @@ async function startAuth0(cfg) {
     await auth0.getTokenSilently();
     return true;
   } catch (err) {
-    if (!LOGIN_NEEDED.has(err.error)) throw err;
+    if (!LOGIN_NEEDED.has(err.error) && err.error !== "timeout") throw err;
+    if (!liff.isInClient()) return "choose";
     await loginWithAuth0();
     return false;
   }
 }
 
-// Returns false when the page is navigating away to a login page.
+// A usable SSO session wins, including in LIFF. Otherwise offer the web visitor a choice.
 export async function signIn(cfg) {
   if (!cfg.auth0) throw new Error(t("auth_config"));
   // liff.isInClient() works without liff.init().

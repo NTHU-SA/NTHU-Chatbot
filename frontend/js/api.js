@@ -1,8 +1,7 @@
 import { errorText, t } from "./locale.js";
 
 // Backend access. The page is served by Firebase Hosting and calls the Cloud Run
-// API directly (CORS); identity comes from an Auth0 access token (see auth.js),
-// which the backend verifies. No secrets live here —
+// API directly (CORS); member and guest routes use separate bearer tokens. No secrets live here —
 // config.json only holds public IDs and the API base URL for this environment.
 
 import { accessToken, authProvider, relogin } from "./auth.js";
@@ -18,10 +17,18 @@ export async function loadConfig() {
 }
 
 export async function api(path, opts = {}) {
+  if (path === "/api/guest" || path === "/api/guest/messages") {
+    const headers = guestToken ? { Authorization: `Bearer ${guestToken}` } : {};
+    return request(path, opts, headers, true);
+  }
   // X-Auth-Provider tells the backend which authenticator verifies the token.
   const headers = Object.assign(
     { Authorization: `Bearer ${await accessToken()}`, "X-Auth-Provider": authProvider() },
     opts.headers || {});
+  return request(path, opts, headers, false);
+}
+
+async function request(path, opts, headers, guest) {
   if (opts.body && typeof opts.body !== "string") {
     headers["Content-Type"] = "application/json";
     opts = Object.assign({}, opts, { body: JSON.stringify(opts.body) });
@@ -29,7 +36,12 @@ export async function api(path, opts = {}) {
   // credentials: "omit" — auth is the bearer token only, never cookies.
   const res = await fetch(apiBase + path, Object.assign({ credentials: "omit" }, opts, { headers }));
   // Token expired or revoked — log in again and come back (throws "re-login").
-  if (res.status === 401) await relogin();
+  if (res.status === 401) {
+    if (!guest) await relogin();
+    clearGuest();
+    location.reload();
+    throw new Error("re-login");
+  }
   if (!res.ok) {
     let detail = res.statusText;
     try { detail = (await res.json()).detail || detail; } catch (_) { /* ignore */ }
@@ -71,4 +83,28 @@ export async function readSse(res, onEvent) {
       if (data) onEvent(event, JSON.parse(data));
     }
   }
+}
+
+// Only the current tab can resume this temporary trial. No Auth0 tokens go into storage.
+const GUEST_KEY = "chat.guest";
+let guestToken = null;
+export function clearGuest() {
+  guestToken = null;
+  try { sessionStorage.removeItem(GUEST_KEY); } catch (_) { /* memory only */ }
+}
+
+export async function startGuest(version) {
+  const data = await (await api("/api/guest", { method: "POST", body: { version } })).json();
+  guestToken = data.token;
+  try { sessionStorage.setItem(GUEST_KEY, guestToken); } catch (_) { /* memory only */ }
+  return { messages: [], remaining: data.remaining };
+}
+
+export async function resumeGuest(version) {
+  try { guestToken = sessionStorage.getItem(GUEST_KEY); } catch (_) { /* memory only */ }
+  if (!guestToken) return null;
+  const data = await (await api("/api/guest")).json();
+  if (data.version === version) return data;
+  clearGuest();
+  return null;
 }

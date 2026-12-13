@@ -168,10 +168,14 @@ class Settings:
     chumei_mcp_enabled: bool = True
     chumei_mcp_server_url: str = "https://chumei.observe.tw/mcp"
     chumei_mcp_allowed_tools: tuple[str, ...] = DEFAULT_CHUMEI_MCP_TOOLS
-    # Auth0（唯一的登入方式，LIFF 內也是）。三個都設定才啟用，否則 /api 一律 401
+    # 會員登入使用 Auth0，後端以唯讀 Management API 取得 LINE 綁定。
     auth0_domain: str | None = None
     auth0_audience: str | None = None
     auth0_client_id: str | None = None
+    auth0_management_domain: str | None = None
+    auth0_m2m_client_id: str | None = None
+    auth0_m2m_client_secret: str | None = field(default=None, repr=False)
+    auth0_line_connection: str = "line"
     # LIFF 前端（Firebase Hosting）的網域；API 只允許這些網域跨站呼叫
     cors_allowed_origins: tuple[str, ...] = ()
     # 隱私權政策版本（單一來源在 src/core/privacy.py）；改版後使用者需重新同意才能使用 AI 對話
@@ -189,6 +193,7 @@ class Settings:
     max_output_tokens: int = 2000
     max_output_chars: int = 8000
     daily_message_limit: int = 100
+    guest_daily_sessions: int = 100
     # 刪除資料後要等幾秒才能以同一個 NTHUSA ID 重新開始（見 REUSE_AFTER_DELETION）。
     # 正式環境維持預設；staging 可設 0 方便反覆測試，代價是刪除前還在進行的請求可能寫進新帳號
     account_reuse_delay_seconds: int = 600
@@ -230,6 +235,19 @@ class Settings:
             raise RuntimeError("Missing environment variables: " + ", ".join(missing))
 
         auth0_domain, auth0_audience, auth0_client_id = _auth0()
+        management = os.getenv("AUTH0_MANAGEMENT_DOMAIN", "").strip().lower()
+        machine = os.getenv("AUTH0_M2M_CLIENT_ID", "").strip()
+        secret = os.getenv("AUTH0_M2M_CLIENT_SECRET", "").strip()
+        connection = os.getenv("AUTH0_LINE_CONNECTION", "line").strip()
+        if auth0_domain:
+            if not _DOMAIN.fullmatch(management):
+                raise RuntimeError("Missing or invalid AUTH0_MANAGEMENT_DOMAIN")
+            if not _CLIENT_ID.fullmatch(machine) or machine == auth0_client_id:
+                raise RuntimeError("Missing or invalid AUTH0_M2M_CLIENT_ID")
+            if not secret:
+                raise RuntimeError("Missing AUTH0_M2M_CLIENT_SECRET")
+            if not re.fullmatch(r"[a-zA-Z0-9_-]+", connection):
+                raise RuntimeError("Invalid AUTH0_LINE_CONNECTION")
         return cls(
             line_channel_secret=os.environ["LINE_CHANNEL_SECRET"],
             line_channel_access_token=os.environ["LINE_CHANNEL_ACCESS_TOKEN"],
@@ -251,6 +269,10 @@ class Settings:
             auth0_domain=auth0_domain,
             auth0_audience=auth0_audience,
             auth0_client_id=auth0_client_id,
+            auth0_management_domain=management or None,
+            auth0_m2m_client_id=machine or None,
+            auth0_m2m_client_secret=secret or None,
+            auth0_line_connection=connection,
             cors_allowed_origins=parse_cors_origins(os.getenv("CORS_ALLOWED_ORIGINS")),
             chat_store=chat_store,
             google_cloud_project=os.getenv("GOOGLE_CLOUD_PROJECT") or None,
@@ -261,6 +283,7 @@ class Settings:
             max_message_chars=_int("MAX_MESSAGE_CHARS", 2000),
             max_output_tokens=_int("MAX_OUTPUT_TOKENS", 2000),
             max_output_chars=_int("MAX_OUTPUT_CHARS", 8000),
+            guest_daily_sessions=_int("GUEST_DAILY_SESSIONS", 100, minimum=0),
             daily_message_limit=_int("DAILY_MESSAGE_LIMIT", 100, minimum=0),
             account_reuse_delay_seconds=_int("ACCOUNT_REUSE_DELAY_SECONDS", 600, minimum=0),
             max_agent_turns=_int("MAX_AGENT_TURNS", 8),

@@ -106,6 +106,13 @@ if [[ -n "${AUTH0_DOMAIN:-}" ]]; then
   AUTH0_CLIENT_ID="${AUTH0_CLIENT_ID:-$(service_env AUTH0_CLIENT_ID)}"
   if [[ -z "$AUTH0_CLIENT_ID" ]]; then
     echo "沒有 AUTH0_CLIENT_ID：這次不啟用 Auth0（以環境變數提供後重跑）" >&2
+  else
+    AUTH0_MANAGEMENT_DOMAIN="${AUTH0_MANAGEMENT_DOMAIN:-$(service_env AUTH0_MANAGEMENT_DOMAIN)}"
+    AUTH0_M2M_CLIENT_ID="${AUTH0_M2M_CLIENT_ID:-$(service_env AUTH0_M2M_CLIENT_ID)}"
+    : "${AUTH0_MANAGEMENT_DOMAIN:?請提供 Auth0 tenant 網域}"
+    : "${AUTH0_M2M_CLIENT_ID:?請提供唯讀 M2M Client ID}"
+    SECRET_AUTH0_M2M="auth0-m2m-client-secret${SECRET_SUFFIX}"
+    SECRETS+=("$SECRET_AUTH0_M2M")
   fi
 fi
 
@@ -310,12 +317,18 @@ if [[ -n "${CHUMEI_MCP_ALLOWED_TOOLS:-}" ]]; then
   env_vars+=";CHUMEI_MCP_ALLOWED_TOOLS=${CHUMEI_MCP_ALLOWED_TOOLS}"
 fi
 env_vars+=";CORS_ALLOWED_ORIGINS=${FRONTEND_ORIGINS};WEB_SEARCH_ENABLED=${WEB_SEARCH_ENABLED}"
+env_vars+=";GUEST_DAILY_SESSIONS=${GUEST_DAILY_SESSIONS:-100}"
 env_vars+=";TRANSPORT_ENABLED=${TRANSPORT_ENABLED}"
 env_vars+=";ACCOUNT_REUSE_DELAY_SECONDS=${ACCOUNT_REUSE_DELAY_SECONDS}"
 if [[ -n "${AUTH0_DOMAIN:-}" && -n "${AUTH0_CLIENT_ID:-}" ]]; then
+  env_vars+=";AUTH0_MANAGEMENT_DOMAIN=${AUTH0_MANAGEMENT_DOMAIN};AUTH0_M2M_CLIENT_ID=${AUTH0_M2M_CLIENT_ID}"
+  env_vars+=";AUTH0_LINE_CONNECTION=${AUTH0_LINE_CONNECTION:-line}"
   env_vars+=";AUTH0_DOMAIN=${AUTH0_DOMAIN};AUTH0_AUDIENCE=${AUTH0_AUDIENCE};AUTH0_CLIENT_ID=${AUTH0_CLIENT_ID}"
 fi
 secret_vars="OPENAI_API_KEY=${SECRET_OPENAI}:latest,LINE_CHANNEL_SECRET=${SECRET_LINE_SECRET}:latest"
+if [[ -n "${SECRET_AUTH0_M2M:-}" ]]; then
+  secret_vars+=",AUTH0_M2M_CLIENT_SECRET=${SECRET_AUTH0_M2M}:latest"
+fi
 secret_vars+=",LINE_CHANNEL_ACCESS_TOKEN=${SECRET_LINE_TOKEN}:latest"
 if [[ "$TRANSPORT_ENABLED" == "true" ]]; then
   secret_vars+=",TDX_CLIENT_ID=${SECRET_TDX_CLIENT_ID}:latest"
@@ -374,7 +387,7 @@ echo "服務網址：${url}"
 echo "LINE Developers：Webhook URL = ${url}/callback；LIFF Endpoint URL = ${FRONTEND_URL}"
 if [[ -n "${AUTH0_DOMAIN:-}" ]]; then
   echo "Auth0 Application（SPA）：Allowed Callback / Logout URLs = ${FRONTEND_URL}；Allowed Web Origins = ${FRONTEND_URL%/}"
-  echo "Auth0 post-login Action：infra/auth0/post-login-nthusa-id.js（步驟見 infra/README.md 的 Auth0 一節）"
+  echo "Auth0 Management API：後端 M2M 只授予 read:users"
 fi
 echo "conf 的 API_ORIGIN 應為：${url}（staging 可用 https://${SERVICE}-${project_number}.${REGION}.run.app）"
 echo "GitHub repo variables（Settings → Secrets and variables → Actions → Variables，不是機密）："

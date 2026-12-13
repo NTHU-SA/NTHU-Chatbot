@@ -362,6 +362,11 @@ class AgentRunner:
             mcp_servers=[server for _, server in self._mcp_servers],
         )
 
+        # 訪客沒有會員資料，模型也無法呼叫記憶與個人化寫入工具。
+        self._guest_agent = self._agent.clone(
+            tools=[tool for tool in tools if tool.name not in PERSONAL_TOOLS]
+        )
+
     # -- lifecycle --
     async def start(self) -> None:
         """
@@ -474,7 +479,7 @@ class AgentRunner:
         token = RUN.set(run_state)
         try:
             result = Runner.run_streamed(
-                self._agent,
+                self._agent if context is not None else self._guest_agent,
                 input=items,
                 max_turns=self._settings.max_agent_turns,
                 context=context,

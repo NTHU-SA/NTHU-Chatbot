@@ -31,6 +31,7 @@
         <h1 id="sessionTitle" class="title" data-i18n="page_title">清華校園情報員</h1>
         <p class="title-caption"><span data-i18n="page_title">清華校園情報員</span></p>
       </div>
+      <button id="guestLogin" class="btn guest-login" type="button" data-i18n="login" hidden>登入</button>
       <button id="newBtn" class="icon-btn" type="button" aria-label="新對話" data-i18n-aria="new_chat" title="新對話" data-i18n-title="new_chat"><svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg></button>
     </header>
 
@@ -103,13 +104,25 @@
     </div>
   </div>
 
+  <div id="entryChoice" class="overlay" hidden>
+    <section class="entry-card consent-card" role="dialog" aria-modal="true" aria-labelledby="entryTitle" aria-describedby="entryHint">
+      <div class="empty-mark" aria-hidden="true"><svg><use href="#icon-paw"/></svg></div>
+      <h2 id="entryTitle" data-i18n="page_title">清華校園情報員</h2>
+      <p id="entryHint" data-i18n="entry_hint">登入後可保存對話和個人偏好，也可以先以訪客身分試用。</p>
+      <button id="memberLogin" class="btn" type="button" data-i18n="member_login">使用 NTHUSA ID 登入</button>
+      <button id="tryGuest" class="btn ghost" type="button" data-i18n="guest_try">訪客體驗 · 可提問 5 次</button>
+      <p class="consent-note" data-i18n="guest_records">訪客對話保留 24 小時，登入後不會併入帳號。每次重試也會計入額度。</p>
+      <p class="consent-note"><a data-policy-link href="./privacy.html" target="_blank" rel="noopener" data-i18n="policy">隱私權政策</a></p>
+    </section>
+  </div>
+
   <div id="consent" class="overlay consent" hidden>
     <section class="consent-card" role="dialog" aria-modal="true" aria-labelledby="consentTitle">
       <h2 id="consentTitle"><span data-i18n="consent_title">開始前，請先看看本汪怎麼處理你的資料</span></h2>
       <ul class="consent-points">
         <li><span data-i18n="consent_openai_lead">你的提問會送到 </span><strong data-i18n="consent_openai_name">OpenAI（美國）</strong><span data-i18n="consent_openai_end">產生回答，並查詢清大校園資料服務。</span></li>
         <li><span data-i18n="consent_cloud_lead">對話紀錄存在 </span><strong data-i18n="consent_cloud_name">Google Cloud（東京）</strong><span data-i18n="consent_cloud_end">，其他使用者看不到；只有維運的學生會成員在除錯或處理申訴必要時才會存取，且會留下紀錄。每人最多保留 50 則對話。</span></li>
-        <li><span data-i18n="consent_records">我們只保存 LINE 顯示名稱、頭像、使用紀錄，以及你選擇提供的稱呼、系所與要本汪記住的事，不會拿來做廣告或分享給其他人。</span></li>
+        <li><span data-i18n="consent_records">我們保存登入識別碼、LINE 綁定、顯示名稱、頭像與使用紀錄。稱呼、系所和記憶由你選擇是否提供。</span></li>
         <li><span data-i18n="consent_deletion">你可以隨時在側欄刪除你的所有資料。</span></li>
       </ul>
       <p><a data-policy-link href="./privacy.html" target="_blank" rel="noopener"><span data-i18n="read_policy">閱讀完整隱私權政策</span></a></p>

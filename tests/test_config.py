@@ -185,6 +185,9 @@ def test_unsafe_cors_origins_fail_fast(value):
 
 
 AUTH0 = {
+    "AUTH0_MANAGEMENT_DOMAIN": "tenant.example.test",
+    "AUTH0_M2M_CLIENT_ID": "readonlyClient",
+    "AUTH0_M2M_CLIENT_SECRET": "fake-secret",
     "AUTH0_DOMAIN": "Auth.Example.com",
     "AUTH0_AUDIENCE": "https://chat.example.com/api",
     "AUTH0_CLIENT_ID": "abcDEF123_-xyz",
@@ -222,3 +225,24 @@ def test_partial_auth0_settings_fail_fast():
 def test_invalid_auth0_settings_fail_fast(name, value):
     with pytest.raises(RuntimeError, match=name):
         load({**MEMORY, **AUTH0, name: value})
+
+
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("AUTH0_MANAGEMENT_DOMAIN", "https://bad.example.test/path"),
+        ("AUTH0_M2M_CLIENT_ID", AUTH0["AUTH0_CLIENT_ID"]),
+        ("AUTH0_M2M_CLIENT_SECRET", ""),
+        ("AUTH0_LINE_CONNECTION", "bad connection"),
+        ("GUEST_DAILY_SESSIONS", "-1"),
+    ],
+)
+def test_invalid_directory_or_guest_config(name, value):
+    with pytest.raises(RuntimeError, match=name):
+        load({**MEMORY, **AUTH0, name: value})
+
+
+def test_directory_secret_not_in_repr_and_trials_can_be_disabled():
+    settings = load({**MEMORY, **AUTH0, "GUEST_DAILY_SESSIONS": "0"})
+    assert settings.guest_daily_sessions == 0
+    assert AUTH0["AUTH0_M2M_CLIENT_SECRET"] not in repr(settings)
