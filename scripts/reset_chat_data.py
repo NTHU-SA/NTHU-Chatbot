@@ -27,11 +27,19 @@ COLLECTIONS = (
 async def inventory(db):
     counts = {}
     for name in COLLECTIONS:
-        query = db.collection(name).recursive().select([FieldPath.document_id()])
-        counts[name] = 0
-        async for _ in query.stream():
-            counts[name] += 1
+        counts[name] = await _count_collection(db.collection(name))
     return counts
+
+
+async def _count_collection(collection):
+    count = 0
+    async for _ in collection.select([FieldPath.document_id()]).stream():
+        count += 1
+    # list_documents includes missing parent documents when they own subcollections.
+    async for document in collection.list_documents():
+        async for subcollection in document.collections():
+            count += await _count_collection(subcollection)
+    return count
 
 
 async def run(target: str, confirm: str | None):

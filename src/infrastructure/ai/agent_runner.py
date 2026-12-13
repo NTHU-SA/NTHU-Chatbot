@@ -386,11 +386,19 @@ class AgentRunner:
             return
         self._connected = False
         self._connected_mcps.clear()
+        self._sync_mcp_servers()
         for name, server in self._mcp_servers:
             try:
                 await server.cleanup()
             except Exception:
                 logger.debug("MCP cleanup failed: {}", name)
+
+    def _sync_mcp_servers(self) -> None:
+        connected_servers = [
+            server for name, server in self._mcp_servers if name in self._connected_mcps
+        ]
+        self._agent.mcp_servers = connected_servers
+        self._guest_agent.mcp_servers = list(connected_servers)
 
     async def _ensure_connected(self) -> None:
         configured_names = {name for name, _ in self._mcp_servers}
@@ -435,9 +443,7 @@ class AgentRunner:
                 logger.info("MCP connected ({}): {} tools available", connected_name, tool_count)
 
             self._connected = bool(self._connected_mcps)
-            self._agent.mcp_servers = [
-                server for name, server in self._mcp_servers if name in self._connected_mcps
-            ]
+            self._sync_mcp_servers()
             if not self._connected:
                 raise ConnectionError("No MCP server available")
 

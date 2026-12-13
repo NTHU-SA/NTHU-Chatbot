@@ -142,6 +142,7 @@ async def test_multiple_mcp_servers_retry_failures_after_cooldown():
     assert runner._connected
     assert runner._connected_mcps == {"nthu-data"}
     assert runner._agent.mcp_servers == [runner._mcp]
+    assert runner._guest_agent.mcp_servers == [runner._mcp]
 
     retry_connect = AsyncMock()
     with (
@@ -175,6 +176,18 @@ async def test_multiple_mcp_servers_retry_failures_after_cooldown():
     retry_connect.assert_awaited_once_with()
     assert runner._connected_mcps == {"nthu-data", "chumei"}
     assert runner._agent.mcp_servers == [runner._mcp, runner._chumei_mcp]
+    assert runner._guest_agent.mcp_servers == [runner._mcp, runner._chumei_mcp]
+
+
+async def test_stop_clears_mcp_servers_from_both_agents():
+    runner = make_runner()
+    runner._mcp.cleanup = AsyncMock()
+    runner._chumei_mcp.cleanup = AsyncMock()
+
+    await runner.stop()
+
+    assert runner._agent.mcp_servers == []
+    assert runner._guest_agent.mcp_servers == []
 
 
 def test_chumei_tools_are_registered_when_enabled():
