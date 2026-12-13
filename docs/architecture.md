@@ -56,7 +56,7 @@ docs/                             開發、設定、架構、隱私與校園 API
 design.md                         網頁與 LINE Flex 設計規範、預覽流程
 AGENTS.md                         Coding agent 的專案開發指引
 pyproject.toml / uv.lock          依賴（執行期、dev、test group）與工具設定 / uv 產生的鎖定檔
-.pre-commit-config.yaml           isort、Black、Ruff 與 uv.lock 檢查（本機與 CI 共用）
+.pre-commit-config.yaml           Ruff lint、import 排序、格式與 uv.lock 檢查（本機與 CI 共用）
 ```
 
 程式沿用 `src/{app,application,core,infrastructure}` 分層，而不是資訊處開發守則給新專案的

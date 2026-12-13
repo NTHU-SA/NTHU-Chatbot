@@ -55,7 +55,7 @@ uv run python -m scripts.rich_menu --rollback staging-menu.json
 | --- | --- |
 | Repo pytest 搭配 Firestore emulator | 598 通過，無跳過，覆蓋率 93.76% |
 | `node --test tests/*.test.cjs` | 46 通過，無跳過 |
-| `uv run pre-commit run --all-files` | isort、Black、Ruff、uv.lock 通過 |
+| `uv run pre-commit run --all-files` | Ruff lint、import 排序、格式、uv.lock 通過 |
 | Rich Menu dry run 與故障 mock | 四張選單通過檢查，更多頁的開發中區塊沒有熱區。模擬建立回應遺失、上傳中斷與切換中斷後，可用 journal 回滾。 |
 | 390px Chromium | 12 個 Flex 狀態通過寬度檢查。以模擬登入及 API 驗證英文同意、對話、個人設定、刪除確認及切回繁中。 |
 

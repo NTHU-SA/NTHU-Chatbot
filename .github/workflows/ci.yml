@@ -35,7 +35,7 @@ jobs:
       - name: Install dependencies from uv.lock (hash-verified)
         run: uv sync --locked --no-build
 
-      # Same hooks as local pre-commit: isort, Black, Ruff and the uv.lock check
+      # Same hooks as local pre-commit: Ruff lint/imports/format and the uv.lock check
       - name: Format and lint checks
         run: uv run --no-sync --no-build pre-commit run --all-files --show-diff-on-failure
 

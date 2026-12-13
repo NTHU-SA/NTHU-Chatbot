@@ -23,8 +23,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "black>=26.5,<27",
-    "isort>=9.0,<10",
     "pre-commit>=4.6,<5",
     "ruff>=0.16,<1",
 ]
@@ -60,28 +58,18 @@ skip_covered = true
 # 資訊處開發守則的預設門檻；CI 含 emulator 測試約 87%（2026-10-02）
 fail_under = 85
 
-# 格式由 Black 決定、import 順序由 isort（black profile）決定；Ruff 只做 lint，不當第二個 formatter
-[tool.black]
-line-length = 100
-target-version = ["py315"]
-extend-exclude = "^/(data|build)/"
-
-[tool.isort]
-profile = "black"
-line_length = 100
-known_first_party = ["src", "templates", "tests"]
-extend_skip = ["data", "build"]
-
 [tool.ruff]
 target-version = "py315"
 line-length = 100
 extend-exclude = ["data", "build", "scripts/*.png"]
 
 [tool.ruff.lint]
-# import 排序交給 isort，所以不選 I
-select = ["E4", "E7", "E9", "F", "B", "UP"]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
 # B008：FastAPI 的 Depends() 慣用寫法
 ignore = ["B008"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src", "templates", "tests"]
 
 [tool.ruff.lint.per-file-ignores]
 # 模組套件以 star import 觸發指令註冊
