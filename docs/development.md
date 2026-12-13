@@ -89,8 +89,9 @@ workflow 預設只有 `contents: read`，只有部署 job 能取得 OIDC token�
 
 PR 標題用 `<type>: <description>`，分支用 [conventional branch](https://conventionalbranch.org/)
 （例如 `fix/retry-duplicates`）。PR 內容依 [PR template](../.github/pull_request_template.md)：
-Features / Fixes / Refactors / Internal / Documentations / Notes，沒有的寫 N/A；
-Validation 只列實際跑過的檢查；介面變更附前後截圖。
+目的、變更分類（Features / Fixes / Refactors / Internal / Documentations）、驗證、
+影響與上線注意事項；沒有的分類與注意事項寫 N/A。
+驗證只列實際跑過的指令與結果；介面變更附前後截圖。
 `CODEOWNERS` 會自動請 maintainer review。合併一律用 squash merge，PR 標題就是 `main` 上的 commit 訊息。
 
 使用 conventional commits：`feat:`、`fix:`、`docs:`、`style:`、`refactor:`、`perf:`、
@@ -113,6 +114,10 @@ PR 分支內依元件拆成小 commit、內文說明原因方便 review；合併
    ```
 
 4. tag 觸發 prod 部署（API 與前端），沿用 staging 驗證過的同一個映像。
+
+建立 GitHub Release 時，`.github/release.yml` 會依 PR label 自動分類
+（新增功能、問題修正、文件、相依性與維運）；`duplicate`、`invalid`、`wontfix`
+與 Dependabot PR 不列入 Release Notes。
 
 `pyproject.toml` 的 `version` 依 [SemVer](https://semver.org/)：
 修 bug 遞增 PATCH、新功能遞增 MINOR、不相容的變更遞增 MAJOR。

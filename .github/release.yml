@@ -1,0 +1,29 @@
+changelog:
+  exclude:
+    labels:
+      - duplicate
+      - invalid
+      - wontfix
+    authors:
+      - dependabot[bot]
+
+  categories:
+    - title: 新增功能
+      labels:
+        - enhancement
+    - title: 問題修正
+      labels:
+        - bug
+    - title: 文件與說明
+      labels:
+        - documentation
+    - title: 相依性與維運
+      labels:
+        - dependencies
+        - python
+        - python:uv
+        - docker
+        - github_actions
+    - title: 其他變更
+      labels:
+        - "*"
