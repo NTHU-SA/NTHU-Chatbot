@@ -89,17 +89,11 @@ async def city_view(event):
         logger.info("Transport query=city outcome=unavailable")
         return comparison(title, [], note=unavailable(), actions=controls)
     arrivals = [
-        row
-        for group in groups
-        for row in (group.get("arrivals") or [])
-        if isinstance(row, dict)
+        row for group in groups for row in (group.get("arrivals") or []) if isinstance(row, dict)
     ]
     views = city_arrivals(arrivals, lang, datetime.now(TZ))
     note = "" if views else ui("此站暫無即時資料。", "No live data is available for this stop.")
-    route_links = {
-        (v["title"], v["heading"]): v["tracking_url"] or CITY_SITE
-        for v in views
-    }
+    route_links = {(v["title"], v["heading"]): v["tracking_url"] or CITY_SITE for v in views}
     logger.info("Transport query=city outcome={}", "ok" if views else "empty")
     cards = grouped_arrivals(
         title,

@@ -22,7 +22,9 @@ def query_time(moment: datetime) -> str:
     return message("result.queried", time=moment.strftime("%Y-%m-%d %H:%M"))
 
 
-def transport_reply(cards: list[FlexMessage], intro: str, stamps: Iterable[datetime | None]) -> list:
+def transport_reply(
+    cards: list[FlexMessage], intro: str, stamps: Iterable[datetime | None]
+) -> list:
     # 避免以查詢或快取命中時間代替即時資料時間。雙向輪播取兩張最早的有效時間。
     earliest = min((stamp for stamp in stamps if stamp), default=None)
     if not earliest:

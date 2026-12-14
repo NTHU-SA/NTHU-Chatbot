@@ -14,7 +14,7 @@ if __name__ == "__main__":
         uvicorn.run(
             "src.app:create_app",
             factory=True,
-            host="0.0.0.0",
+            host="127.0.0.1",
             port=int(os.getenv("PORT") or 5000),
             log_config=None,
             log_level=None,
@@ -29,7 +29,7 @@ if __name__ == "__main__":
         uvicorn.run(
             "src.app:create_app",
             factory=True,
-            host="0.0.0.0",
+            host=os.getenv("UVICORN_HOST", "127.0.0.1"),
             port=int(os.getenv("PORT") or 5000),
             log_config=None,
             log_level=None,

@@ -13,6 +13,7 @@ ENV TZ=Asia/Taipei \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PORT=8080 \
+    UVICORN_HOST=0.0.0.0 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -26,8 +27,9 @@ COPY pyproject.toml uv.lock ./
 # 只裝執行期依賴（不含 dev / test group）；--no-build 只接受 wheel，不執行任何套件的建置腳本
 RUN uv sync --locked --no-build --no-default-groups --no-cache
 
-# 將專案程式碼複製到容器
-COPY . .
+# Only copy the runtime entrypoints and application package.
+COPY main.py log.py ./
+COPY src ./src
 
 # 暴露應用的默認埠
 EXPOSE 8080
