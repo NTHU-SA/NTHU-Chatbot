@@ -16,7 +16,7 @@ STATUS = {
 }
 
 
-def bus_view(row: dict, lang: str, kind: str, now: datetime) -> dict:
+def bus_view(row: dict, lang: str, kind: str, now: datetime, *, at_origin: bool = False) -> dict:
     route = row.get("SubRouteName") or row.get("RouteName") or {}
     route_name = route.get("En" if lang == "en" else "Zh_tw") or route.get("Zh_tw") or "—"
     direction = row.get("Direction")
@@ -49,13 +49,18 @@ def bus_view(row: dict, lang: str, kind: str, now: datetime) -> dict:
                     f"{ceil(remaining / 60)} min",
                 )
             )
-    elif stamp and status == 1 and (arrival := next_bus_time(row, now)):
-        # 「尚未發車」只說了現在沒車，沒說要等多久。TDX 在這個狀態會附下一班
-        # **到達本站**的時間，那才是要等的人需要的。
-        clock = arrival.astimezone(TZ).strftime("%H:%M")
-        primary = tr(lang, f"{clock} 到站", f"Arrives {clock}")
-        # 和即時估計同一把尺：兩者都是「這班車到這一站」的時刻。
-        sort_key = max(0, (arrival - now).total_seconds())
+    elif stamp and status == 1 and (scheduled := next_bus_time(row, now)):
+        # 「尚未發車」只說了現在沒車，沒說要等多久。TDX 在這個狀態會附下一班的
+        # 時刻，那才是要等的人需要的。
+        clock = scheduled.astimezone(TZ).strftime("%H:%M")
+        # 起點的車是從這裡開出去的，不是開過來的 —— 寫「到站」會讓人以為還要再等。
+        primary = (
+            tr(lang, f"{clock} 發車", f"Departs {clock}")
+            if at_origin
+            else tr(lang, f"{clock} 到站", f"Arrives {clock}")
+        )
+        # 和即時估計同一把尺：兩者都是「這班車出現在這一站」的時刻。
+        sort_key = max(0, (scheduled - now).total_seconds())
     elif stamp and status in STATUS:
         primary = tr(lang, *STATUS[status])
     return {
@@ -130,11 +135,19 @@ def coach_stop_rows(rows: list[dict], direction: int, lang: str, now: datetime) 
             {
                 "name": name.get("En" if lang == "en" else "Zh_tw") or zh_name,
                 "sequence": sequence if type(sequence) is int else 10000 + index,
-                "views": [],
+                "rows": [],
             },
         )
-        station["views"].append(bus_view(row, lang, "coach", now))
+        station["rows"].append(row)
+    # 站序最前面的那一站就是這個方向的起點，它的班次是發車不是到站。
     return [
-        (station["name"], best_view(station["views"]))
-        for station in sorted(stations.values(), key=lambda item: item["sequence"])
+        (
+            station["name"],
+            best_view(
+                bus_view(row, lang, "coach", now, at_origin=not position) for row in station["rows"]
+            ),
+        )
+        for position, station in enumerate(
+            sorted(stations.values(), key=lambda item: item["sequence"])
+        )
     ]

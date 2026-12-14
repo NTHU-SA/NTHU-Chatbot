@@ -808,3 +808,50 @@ async def test_unusable_estimate_never_announces_a_success(monkeypatch):
     monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=[row]))
     (card,) = await command_handler.process_message("@公車/交通市公車 stop=nanda", None)
     assert "無即時資訊" in str(card.to_dict())
+
+
+@pytest.mark.parametrize(
+    "lang, origin, rest", [("zh", "發車", "到站"), ("en", "Departs", "Arrives")]
+)
+def test_the_first_stop_departs_and_the_rest_arrive(lang, origin, rest):
+    """車不會「到達」自己的起點 —— 寫到站會讓人以為還要再等它開過來。"""
+    now = datetime.now(UTC)
+
+    def row(name, sequence, minutes):
+        return {
+            "RouteName": {"Zh_tw": "2011"},
+            "Direction": 1,
+            "StopName": {"Zh_tw": name, "En": name},
+            "StopUID": name,
+            "StopSequence": sequence,
+            "StopStatus": 1,
+            "NextBusTime": (now + timedelta(minutes=minutes)).isoformat(),
+            "SrcUpdateTime": now.isoformat(),
+        }
+
+    # 故意亂序餵進去：起點要由 StopSequence 決定，不是由輸入順序決定。
+    stops = transport.coach_stop_rows(
+        [row("馬偕醫院", 2, 26), row("新竹轉運站", 1, 20), row("清華大學", 3, 33)], 1, lang, now
+    )
+    assert [name for name, _ in stops] == ["新竹轉運站", "馬偕醫院", "清華大學"]
+    verbs = [origin if origin in view["primary"] else rest for _, view in stops]
+    assert verbs == [origin, rest, rest]
+
+
+def test_a_live_estimate_at_the_origin_is_still_an_estimate():
+    """起點只改「尚未發車」那一種狀態；車已經在跑時仍然是倒數。"""
+    now = datetime.now(UTC)
+    view = bus_view(
+        {
+            "RouteName": {"Zh_tw": "2011"},
+            "Direction": 1,
+            "StopStatus": 0,
+            "EstimateTime": 300,
+            "SrcUpdateTime": now.isoformat(),
+        },
+        "zh",
+        "coach",
+        now,
+        at_origin=True,
+    )
+    assert view["primary"] == "約 5 分"
