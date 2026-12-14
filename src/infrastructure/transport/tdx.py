@@ -25,7 +25,9 @@ class TransportUnavailable(Exception):
 
 
 def next_bus_time(row: dict, now: datetime) -> datetime | None:
-    """TDX 在 StopStatus=1 時附的下一班發車時間。
+    """TDX 在 StopStatus=1 時附的下一班**到達本站**的時間。
+
+    官方定義是「下一班公車到達時間」，不是從起點發車的時間。
 
     沒有、壞掉或已經過去的一律回 None —— 寧可退回「尚未發車」，也不要寫一個
     已經過了的時間。

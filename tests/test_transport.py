@@ -653,8 +653,8 @@ async def test_table_rows_have_room_above_and_below(monkeypatch):
         assert row["paddingTop"] == row["paddingBottom"] == FLEX_THEME["spacing"]["table_row"]
 
 
-async def test_a_bus_that_has_not_left_says_when_it_will(monkeypatch):
-    """「尚未發車」只說了現在沒車，沒說要等多久 —— TDX 在這個狀態會附發車時間。"""
+async def test_a_bus_that_has_not_left_says_when_it_will_get_here(monkeypatch):
+    """「尚未發車」只說了現在沒車，沒說要等多久 —— TDX 在這個狀態會附到站時間。"""
     now = datetime.now(UTC)
     monkeypatch.setattr(
         transport.tdx,
@@ -676,7 +676,7 @@ async def test_a_bus_that_has_not_left_says_when_it_will(monkeypatch):
     )
     card, content = await command("@公車/交通市公車 stop=nthu")
     expected = (now + timedelta(minutes=25)).astimezone(transport.TZ).strftime("%H:%M")
-    assert f"{expected} 發車" in content
+    assert f"{expected} 到站" in content
     assert "尚未發車" not in content
 
 
@@ -684,40 +684,48 @@ async def test_a_bus_that_has_not_left_says_when_it_will(monkeypatch):
     "value",
     [None, "not a time", "2026-12-10T08:00:00", (datetime.now(UTC) - timedelta(minutes=5))],
 )
-def test_an_unusable_departure_time_falls_back_to_the_status(value):
+def test_an_unusable_arrival_time_falls_back_to_the_status(value):
     """沒有時區、已經過去、或根本不是時間 —— 寧可說「尚未發車」也不要寫錯的時間。"""
     raw = value.isoformat() if isinstance(value, datetime) else value
     row = {"NextBusTime": raw} if raw is not None else {}
     assert next_bus_time(row, datetime.now(UTC)) is None
 
 
-def test_departures_sort_after_live_estimates_but_keep_their_own_order():
-    """發車時間是離開起點的時刻，不是到這一站的時刻，不能和即時估計直接比。"""
+def test_a_scheduled_arrival_sorts_by_when_it_gets_here():
+    """NextBusTime 是「下一班到達本站」的時刻，和即時估計同一把尺。
+
+    原本把它整批加一天推到最後，是把它誤讀成「從起點發車」的時間。
+    """
     now = datetime.now(UTC)
 
-    def view(minutes):
-        row = {
-            "RouteName": {"Zh_tw": "1"},
-            "Direction": 0,
-            "StopStatus": 1,
-            "NextBusTime": (now + timedelta(minutes=minutes)).isoformat(),
-            "SrcUpdateTime": now.isoformat(),
-        }
-        return bus_view(row, "zh", "city", now)["sort_key"]
+    def scheduled(minutes):
+        return bus_view(
+            {
+                "RouteName": {"Zh_tw": "1"},
+                "Direction": 0,
+                "StopStatus": 1,
+                "NextBusTime": (now + timedelta(minutes=minutes)).isoformat(),
+                "SrcUpdateTime": now.isoformat(),
+            },
+            "zh",
+            "city",
+            now,
+        )["sort_key"]
 
     live = bus_view(
         {
             "RouteName": {"Zh_tw": "1"},
             "Direction": 0,
             "StopStatus": 0,
-            "EstimateTime": 3000,
+            "EstimateTime": 2400,
             "SrcUpdateTime": now.isoformat(),
         },
         "zh",
         "city",
         now,
     )["sort_key"]
-    assert live < view(10) < view(40) < float("inf")
+    # 40 分後的即時估計夾在 12 分與 55 分的班次中間，不再被推到全部後面。
+    assert scheduled(12) < live < scheduled(55) < float("inf")
 
 
 async def test_both_directions_of_a_route_sit_together(monkeypatch):
