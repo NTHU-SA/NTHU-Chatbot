@@ -547,7 +547,7 @@ def direction_title(lang: str = "zh") -> str:
     altText 只佔通知列與聊天列表的一行，整張卡的內容塞進去會被截斷；其他卡
     也都只放標題。
     """
-    return tr(lang, "搭校巴，先選方向", "Choose your shuttle direction")
+    return tr(lang, "校園公車", "Campus Shuttle")
 
 
 # 校方班表只分平日／假日，沒有行事曆：國定假日會照平日班表顯示
@@ -568,9 +568,9 @@ def direction_bubble(lang: str = "zh") -> dict:
             text(
                 tr(
                     lang,
-                    "上山含往南大校區，下山含往校本部。選好方向後，再選擇搭乘站點。",
-                    "Uphill includes Nanda Campus; downhill returns to main campus. "
-                    "Choose a direction, then a stop.",
+                    "先選方向，再選搭乘站點。上山含往南大校區，下山含往校本部。",
+                    "Choose a direction, then a stop. Uphill includes Nanda Campus; "
+                    "downhill returns to main campus.",
                 ),
                 color="muted",
             ),

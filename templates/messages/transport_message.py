@@ -60,7 +60,7 @@ def _table_card(title, rows, *, note="", heading="", columns=(), widths=(3, 2)) 
     return result_card(title, contents, subtitle=heading, table=True)
 
 
-def grouped_arrivals(title, groups, *, actions, note="", route_links=None):
+def grouped_arrivals(title, groups, *, actions, note="", subtitle="", route_links=None):
     """一個路線一組：號碼當小標，它的各個方向縮排在底下。
 
     同一號公車的兩個方向本來只靠「第二列不寫號碼」表示同一組，但每一列都有
@@ -98,7 +98,7 @@ def grouped_arrivals(title, groups, *, actions, note="", route_links=None):
             contents.append(row)
     if note:
         contents.append(text(note, size="caption", color="muted"))
-    card = result_card(title, contents, table=True)
+    card = result_card(title, contents, subtitle=subtitle, table=True)
     return [
         FlexMessage(
             alt_text=title,

@@ -11,6 +11,7 @@ from src.infrastructure.transport.tdx import TdxClient, TransportUnavailable, ne
 from src.modules.bus import bus, transport
 from src.modules.bus.arrivals import bus_view, route_groups
 from templates.messages.flex_theme import FLEX_THEME
+from templates.messages.transport_message import grouped_arrivals
 
 NOW = datetime(2026, 12, 6, 13, 0, tzinfo=UTC)
 
@@ -800,3 +801,16 @@ async def test_unusable_estimate_never_announces_a_success(monkeypatch):
     monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(return_value=[row]))
     (card,) = await command_handler.process_message("@公車/交通市公車 stop=nanda", None)
     assert "無即時資訊" in str(card.to_dict())
+
+
+def test_a_stop_name_title_says_which_service_it_belongs_to():
+    """「清華大學」當標題時，不講清楚是哪一種車就只是個地名。"""
+    card = grouped_arrivals(
+        "清華大學",
+        [("182", [("往北大橋", "約 7 分")])],
+        actions=[],
+        subtitle="新竹市公車",
+    )[0].contents.to_dict()
+    header = card["header"]["contents"]
+    assert header[0]["text"] == "清華大學"
+    assert header[1]["text"] == "新竹市公車"
