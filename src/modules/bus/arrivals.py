@@ -7,10 +7,8 @@ from src.application.models.transport import TZ
 from src.core.locale import tr
 from src.infrastructure.transport.tdx import next_bus_time, source_time
 
-# 發車時間的排序偏移：即時估計最多幾千秒，加一天就一定排在它們後面。
-ONE_DAY = 86400
 STATUS = {
-    # 只有在 TDX 沒給 NextBusTime 時才會用到 —— 有的話改寫出發車時間。
+    # 只有在 TDX 沒給 NextBusTime 時才會用到 —— 有的話改寫出到站時間。
     1: ("尚未發車", "Not departed"),
     2: ("本站不停靠", "Does not stop here"),
     3: ("末班已過", "Last bus has passed"),
@@ -51,14 +49,13 @@ def bus_view(row: dict, lang: str, kind: str, now: datetime) -> dict:
                     f"{ceil(remaining / 60)} min",
                 )
             )
-    elif stamp and status == 1 and (departure := next_bus_time(row, now)):
-        # 「尚未發車」只說了現在沒車，沒說要等多久。TDX 在這個狀態會附下一班的
-        # 發車時間，那才是要等的人需要的。
-        clock = departure.astimezone(TZ).strftime("%H:%M")
-        primary = tr(lang, f"{clock} 發車", f"Departs {clock}")
-        # 發車時間是車離開起點的時刻，不是到這一站的時刻，所以不能和即時估計
-        # 直接比。加一天讓它們整批排在有估計的後面，彼此之間仍照時間先後。
-        sort_key = ONE_DAY + (departure - now).total_seconds()
+    elif stamp and status == 1 and (arrival := next_bus_time(row, now)):
+        # 「尚未發車」只說了現在沒車，沒說要等多久。TDX 在這個狀態會附下一班
+        # **到達本站**的時間，那才是要等的人需要的。
+        clock = arrival.astimezone(TZ).strftime("%H:%M")
+        primary = tr(lang, f"{clock} 到站", f"Arrives {clock}")
+        # 和即時估計同一把尺：兩者都是「這班車到這一站」的時刻。
+        sort_key = max(0, (arrival - now).total_seconds())
     elif stamp and status in STATUS:
         primary = tr(lang, *STATUS[status])
     return {
