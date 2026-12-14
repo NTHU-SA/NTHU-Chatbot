@@ -810,7 +810,9 @@ async def test_unusable_estimate_never_announces_a_success(monkeypatch):
     assert "無即時資訊" in str(card.to_dict())
 
 
-@pytest.mark.parametrize("lang, origin, rest", [("zh", "發車", "到站"), ("en", "Departs", "Arrives")])
+@pytest.mark.parametrize(
+    "lang, origin, rest", [("zh", "發車", "到站"), ("en", "Departs", "Arrives")]
+)
 def test_the_first_stop_departs_and_the_rest_arrive(lang, origin, rest):
     """車不會「到達」自己的起點 —— 寫到站會讓人以為還要再等它開過來。"""
     now = datetime.now(UTC)

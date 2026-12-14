@@ -16,9 +16,7 @@ STATUS = {
 }
 
 
-def bus_view(
-    row: dict, lang: str, kind: str, now: datetime, *, at_origin: bool = False
-) -> dict:
+def bus_view(row: dict, lang: str, kind: str, now: datetime, *, at_origin: bool = False) -> dict:
     route = row.get("SubRouteName") or row.get("RouteName") or {}
     route_name = route.get("En" if lang == "en" else "Zh_tw") or route.get("Zh_tw") or "—"
     direction = row.get("Direction")
@@ -146,8 +144,7 @@ def coach_stop_rows(rows: list[dict], direction: int, lang: str, now: datetime) 
         (
             station["name"],
             best_view(
-                bus_view(row, lang, "coach", now, at_origin=not position)
-                for row in station["rows"]
+                bus_view(row, lang, "coach", now, at_origin=not position) for row in station["rows"]
             ),
         )
         for position, station in enumerate(
