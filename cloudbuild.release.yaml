@@ -1,5 +1,8 @@
 # Cloud Build（prod）：push 版本 tag（vX.Y.Z）時執行，不重新建置。
 #
+# 警告：在獨立的 chat.nthusa.tw 服務尚未完成從 nthu-chatbot 的 /api/* 遷移前，
+# 請勿打版本 tag 或發佈到 prod（nthu-chatbot）（詳見 docs/migration-split.md）。
+#
 # 把 staging 為同一個 commit 建好、已在 staging 驗證過的映像提升為 prod 映像並部署，
 # prod 跑的就是 staging 測過的那一份。下列情況直接失敗、不會部署：
 # - tag 與 pyproject.toml 的 version 不符；

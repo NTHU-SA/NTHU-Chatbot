@@ -5,13 +5,13 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from chatbot.app.handlers.command_handler import command_handler
+from chatbot.app.handlers.postbacks import DecodedPostback, decode, encode
 from scripts import rich_menu
-from src.app.handlers.command_handler import command_handler
-from src.app.handlers.postbacks import DecodedPostback, decode, encode
 
 
 async def test_english_library_pagination_and_cache(monkeypatch):
-    from src.modules.library import library
+    from chatbot.modules.library import library
 
     async def run(data):
         messages = await command_handler.process_message(decode(data), None)
@@ -155,7 +155,7 @@ def test_migration_uploads_before_alias_cutover_and_can_restore(tmp_path, menu_c
 
 
 async def test_module_errors_and_magic_loop_keep_english(monkeypatch):
-    from src.modules.map import nthuapi
+    from chatbot.modules.map import nthuapi
 
     async def run(command):
         return await command_handler.process_message(command, None)

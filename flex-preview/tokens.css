@@ -1,0 +1,91 @@
+:root {
+  color-scheme: light;
+  --bg: #f5f5f5;
+  --surface: #ffffff;
+  --text: #000000;
+  --muted: #2d2d2d;
+  --line: #e1dde8;
+  /* The active tab in data/richmenu/menu-main.png. */
+  --action-bg: #7362a2;
+  --brand: var(--action-bg);
+  --brand-ink: #ffffff;
+  --focus: var(--brand);
+  --control-line: #9c92ae;
+  --selected: var(--line);
+  --glass: rgb(255 255 255 / .76);
+  --glass-edge: rgb(255 255 255 / .9);
+  --disabled-bg: #e5e0ec;
+  --disabled-ink: #746b80;
+  --user-bubble: var(--action-bg);
+  --user-ink: var(--brand-ink);
+  --control-size: 44px;
+  --icon-size: 20px;
+  --page-gutter: 24px;
+  --blur-surface: 24px;
+  /* typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-mono: ui-monospace, monospace;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-base: 16px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+  --text-3xl: 22px;
+  --text-display: 30px;
+  /* spacing (4px scale) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-3-5: 14px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  /* radii */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-lg: 18px;
+  --radius-full: 999px;
+  /* overlays and shadows */
+  --shadow-sm: 0 4px 16px rgb(49 37 73 / .06);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #2d2d2d;
+  --surface: #383838;
+  --text: #f5f5f5;
+  --muted: #e1dde8;
+  --line: #565656;
+  --brand: #e1dde8;
+  --focus: #c5b6ed;
+  --control-line: #7c708f;
+  --selected: #393047;
+  --glass: rgb(56 56 56 / .86);
+  --glass-edge: rgb(218 205 245 / .12);
+  --disabled-bg: #3c3548;
+  --disabled-ink: #b0a5c0;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: var(--text-base)/1.7 var(--font-sans);
+  letter-spacing: 0;
+  color: var(--text);
+  background: var(--bg);
+}
+button, input, select, textarea { font: inherit; }
+button, a { touch-action: manipulation; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+@media (max-width: 800px) {
+  :root { --page-gutter: 24px; }
+}
+@media (max-width: 620px) {
+  :root { --page-gutter: 16px; --text-display: 25px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

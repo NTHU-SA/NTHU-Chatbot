@@ -1,6 +1,6 @@
 # 清華校園情報員 · 訊息與介面規範
 
-[回到 README](README.md) · [訊息預覽](frontend/flex-preview.html) · [開發指南](docs/development.md) · [校園 API](docs/campus-api.md)
+[回到 README](README.md) · [訊息預覽](flex-preview/index.html) · [開發指南](docs/development.md) · [校園 API](docs/campus-api.md)
 
 同學常在趕車、找座位或決定午餐時打開 LINE。先用一句話回應需求，再用卡片列出選項或補充細節。使用者點「查看工讀資訊」時，聊天室會出現這段對話。
 
@@ -8,7 +8,7 @@
 > 本汪把校內徵才公告叼回來了 🐾<br>
 > 最新公告日期：2026-12-07
 
-Rich Menu 功能格、選單和查詢用的 Quick Reply 透過 postback 的 `displayText` 顯示使用者的口語問句。固定問句集中在 `src/core/locale.py` 的 `CHOICE_TEXT`，動態選項使用當次語言的站名、建築或路線。指令只解析原本的 `data`，不把顯示文字再送一次。更新、返回、翻頁與切換語言頁籤不代替使用者發言。電話及外部連結維持 URI。已建立的 Rich Menu 要在下次更新資產後才有新問句。
+Rich Menu 功能格、選單和查詢用的 Quick Reply 透過 postback 的 `displayText` 顯示使用者的口語問句。固定問句集中在 `src/chatbot/core/locale.py` 的 `CHOICE_TEXT`，動態選項使用當次語言的站名、建築或路線。指令只解析原本的 `data`，不把顯示文字再送一次。更新、返回、翻頁與切換語言頁籤不代替使用者發言。電話及外部連結維持 URI。已建立的 Rich Menu 要在下次更新資產後才有新問句。
 
 ## 哪些卡片需要開場白
 
@@ -18,9 +18,9 @@ Rich Menu 功能格、選單和查詢用的 Quick Reply 透過 postback 的 `dis
 | --- | --- | --- |
 | 校內工讀、校園藝文、校巴公告 | 本汪幫你整理了校巴公告！ | 最新公告日期，取送出的前十篇中最新的有效發布日。缺日期時省略 |
 | 校巴到站 | 本汪幫你查了今日上山的校巴！ | 查詢時間。卡片保留「依班表推估」，指定平日或假日不顯示相對於現在的倒數 |
-| 新竹市公車 | 本汪幫你查了清大南大校區的公車動態！ | 最後更新時間，取顯示列中最早的有效 TDX 時間 |
-| 豪泰客運 | 本汪查好豪泰 2011 囉，左右滑看去回程！ | 最後更新時間，取兩個方向中最早的有效 TDX 時間 |
-| YouBike | 本汪幫你查了 YouBike 借還狀況！ | 最後更新時間，取可用數量或站點停運狀態的最早有效 TDX 時間 |
+| 新竹市公車 | 本汪幫你查了清大南大校區的公車動態！ | 最後更新時間，取顯示列中最早的有效來源時間 |
+| 豪泰客運 | 本汪查好豪泰 2011 囉，左右滑看去回程！ | 最後更新時間，取兩個方向中最早的有效來源時間 |
+| YouBike | 本汪幫你查了 YouBike 借還狀況！ | 最後更新時間，取可用數量或站點停運狀態的最早有效來源時間 |
 | 圖書館空間 | 本汪幫你查了圖書館的剩餘空間！ | 查詢時間 |
 | 圖書館消息 | 本汪幫你整理了圖書館消息！ | 省略。各篇保留發布日期，同一頁的分頁卡不再開場 |
 | 隨機餐廳 | 本汪選了「示範餐廳」！今天試試看？ | 省略 |
@@ -29,7 +29,7 @@ Rich Menu 功能格、選單和查詢用的 Quick Reply 透過 postback 的 `dis
 - **時間**統一使用臺灣時間，格式為 `YYYY-MM-DD HH:mm`。公告只有日期。命中快取時仍沿用資料來源時間。請勿將發文日或查詢當下標為「最後更新時間」。
 - **操作型訊息**以短問句引導選單、方向、站點或班表選擇。使用說明、AI 入口和任務進度保留原流程。加好友先用雙語自介，分享保留一則問候。地圖定位、路線圖和純文字維持原流程。
 - **例外**沒有公告、查詢失敗、即時資料全部失效時，保留狀態和可用操作。校巴無班次只在卡前說明站點、營運日、方向和查詢時間。
-- **傳送**由 `src/core/locale.py` 的 `result.*` 管理中英文案，`templates/messages/result_message.py` 將文字和 Flex 組成同一筆 LINE 回覆。最多五則，輪播已用滿五則時保留完整清單並省略開場。Quick Reply 放在最後一則。
+- **傳送**由 `src/chatbot/core/locale.py` 的 `result.*` 管理中英文案，`src/chatbot/templates/messages/result_message.py` 將文字和 Flex 組成同一筆 LINE 回覆。最多五則，輪播已用滿五則時保留完整清單並省略開場。Quick Reply 放在最後一則。
 
 ## 色票
 
@@ -46,7 +46,7 @@ Rich Menu 功能格、選單和查詢用的 Quick Reply 透過 postback 的 `dis
 
 ## 卡片規則
 
-所有 Flex 尺寸與顏色集中在 [FLEX_THEME](templates/messages/flex_theme.py)。使用共用的 `bubble`、`result_card`、`table_row`、`text`、`button` 與 `inset`。Jinja 只輸出 builder 產生的 JSON。修改主題會使選單快取失效，已送出的訊息維持原貌。
+所有 Flex 尺寸與顏色集中在 [FLEX_THEME](src/chatbot/templates/messages/flex_theme.py)。使用共用的 `bubble`、`result_card`、`table_row`、`text`、`button` 與 `inset`。Jinja 只輸出 builder 產生的 JSON。修改主題會使選單快取失效，已送出的訊息維持原貌。
 
 | 區域 | 版面 |
 | --- | --- |
@@ -71,7 +71,7 @@ Rich Menu 功能格、選單和查詢用的 Quick Reply 透過 postback 的 `dis
 | 功能選單、餐廳、公告、圖書館消息 | 六項以內、無圖且每項只有一個動作的功能選單合併為直排卡。多筆結果保留輪播、原動作與圖片 |
 | 系統通知 | 同色票的小型 `kilo` 卡片，清楚說明問題 |
 
-`templates/messages/library_message.py` 的既有開館資訊 builder 也同步更新，
+`src/chatbot/templates/messages/library_message.py` 的既有開館資訊 builder 也同步更新，
 但目前沒有對應的上線指令；預覽展示不代表新增可查開館時間的功能。
 Rich Menu 的常用與更多各有 zh、en 兩張圖片。上方第三格切換對應頁的語言，功能格以 postback 指定本次流程的 locale。
 
@@ -82,8 +82,8 @@ Rich Menu 的常用與更多各有 zh、en 兩張圖片。上方第三格切換�
 班表與公告使用 `@公車/校巴班表` 和 `@公車/校巴公告`。
 每個功能 postback 都帶有 `lang=zh|en`，格式不符時提示重開選單。
 公告內文與校方路線圖仍保留原始來源語言。校巴流程以
-`templates/messages/bus_message.py` 為唯一 builder 與營運判斷來源，
-`transport.py` 不重做班表、停駛或首末班邏輯。
+`src/chatbot/templates/messages/bus_message.py` 為唯一 builder 與營運判斷來源，
+`src/chatbot/modules/bus/transport.py` 不重做班表、停駛或首末班邏輯。
 
 紅線與綠線代表校本部；**依使用者指定，藍色代表南大專車**，
 API 的 `nanda_route_1` / `nanda_route_2` 顯示為「藍線 · 南大專車 · 路線一／二」。
@@ -125,11 +125,11 @@ API 的 `nanda_route_1` / `nanda_route_2` 顯示為「藍線 · 南大專車 · 
 未提供路線時顯示「路線待確認」，不依車型猜測；回應缺少到站時間或格式錯誤時，
 由指令處理器記錄錯誤並通知使用者稍後重試，不冒充沒有班次。
 
-### TDX 交通卡片
+### 校外交通卡片
 
 交通首頁只列四項操作。校園公車頁提供方向查詢、公告、兩張路線圖入口與 NTHUMods；YouBike 結果另提供依語系開啟的 NTHUMods 入口。校巴到站時間標示「依班表推估／Based on schedule」。
 
-TDX 結果使用白底、深色文字、可換行的對齊欄位及細分隔線。豪泰主線每個方向一張卡，預設先顯示往臺北轉運站。各卡依行車順序列出全部站點，獨立計算各站的下一班。市公車先選站，路線與方向每組取下一班，單張大表依 ETA 排序顯示全部結果；路線標題與方向列可點開新竹通對應頁面，不再提供路線或方向篩選。目的地取自資料來源，缺少時顯示去程或返程。YouBike 以單卡比較四站可借與可還，保留零值，缺漏、過期與停運以文字區別。時間取自顯示列中最早的有效來源時間，以臺灣時間顯示。公佈欄提供竹梅活動觀測站入口；校務專區提供 NTHU Mods 校務目錄，後者依使用語系切換中英文網址。
+校外交通結果（取自 NTHU Data API `/transport/*`，上游資料來自 TDX）使用白底、深色文字、可換行的對齊欄位及細分隔線。豪泰主線每個方向一張卡，預設先顯示往臺北轉運站。各卡依行車順序列出全部站點，獨立計算各站的下一班。市公車先選站，路線與方向每組取下一班，單張大表依 ETA 排序顯示全部結果；路線標題與方向列可點開由 NTHU Data API 提供的 `tracking_url` 新竹通對應頁面（缺少時退回新竹通動態清單），不再提供路線或方向篩選。目的地取自資料來源，缺少時顯示去程或返程。YouBike 以單卡比較四站可借與可還，保留零值，缺漏、過期與停運以文字區別。時間取自顯示列中最早的有效來源時間，以臺灣時間顯示。公佈欄提供竹梅活動觀測站入口；校務專區提供 NTHU Mods 校務目錄，後者依使用語系切換中英文網址。
 
 市公車的更新、官方動態與返回放在 Quick Reply，更新只保留站點與語言。豪泰左右滑動即可看另一個方向。
 
@@ -175,9 +175,11 @@ LINE URL scheme 以 iOS／Android 為主要支援平台；桌機須另在手機 
 參考：[LINE URL scheme](https://developers.line.biz/en/docs/messaging-api/using-line-url-scheme/)、
 [Flex Message](https://developers.line.biz/en/docs/messaging-api/using-flex-messages/)。
 
-## 網站對話介面
+## 網站對話介面（已抽離至 `chat/`）
 
-前端 CSS 的顏色、字型、字級、間距與圓角一律使用 `frontend/style.css` `:root` 的變數
+網頁對話前端已移至 [`chat/frontend/`](chat/frontend/index.html)（見 [`chat/README.md`](chat/README.md)），仍與 LINE Flex 共用 Soft Glass 視覺語言。
+
+前端 CSS 的顏色、字型、字級、間距與圓角一律使用 `chat/frontend/style.css` `:root` 的變數
 （深色模式透過 `data-theme` 覆寫顏色變數），不要在規則裡寫死數值。
 
 對話介面採 Soft Glass 風格，主色沿用 richmenu 常用功能頁籤的灰紫色 `#7362a2`，
@@ -191,18 +193,18 @@ LINE URL scheme 以 iOS／Android 為主要支援平台；桌機須另在手機 
 側欄「外觀」以系統、太陽、月亮三個圖示按鈕選擇跟隨系統、淺色或深色，
 預設跟隨系統；選取狀態以 `aria-pressed` 標示。
 選擇僅保存在此瀏覽器的 `localStorage`（`nthu-chatbot-theme`），不送到後端；
-對話頁與隱私頁共用設定。`frontend/js/theme.js` 在 CSS 載入前套用外觀，
+對話頁與隱私頁共用設定。`chat/frontend/js/theme.js` 在 CSS 載入前套用外觀，
 避免手動深色設定閃成淺色；儲存被瀏覽器阻擋時仍可切換，並顯示無法保存的提醒。
 
 桌面版（視窗寬度至少 1024px）常駐展開聊天清單，切換或新增對話不會收合；
 較窄視窗保留選單抽屜。聊天在底部時自動跟隨串流回覆、工具卡片與排版高度變化；
 往上閱讀歷史訊息時暫停跟隨，回到底部、點「最新」或送出訊息後恢復。
 
-前端的無相依 Node 測試指令見[開發指南](docs/development.md#測試)。
+Chat 前端的無相依 Node 測試可在 `chat/` 目錄下執行（見 [`chat/README.md`](chat/README.md)）。
 
 ## 預覽與維護
 
-預覽在 `frontend/flex-preview.html`，免登入、免 API 或 LIFF 設定。
+LINE Flex 預覽位於 `flex-preview/index.html`（CSS tokens 位於 `flex-preview/tokens.css`），免登入、免 API 或 LIFF 設定。
 切換中文或 English，選擇情境，勾選「只看開場白」可集中校稿。取消勾選會依實際順序顯示文字、Flex 與 Quick Reply。
 資料由正式指令、builder 和模板產生，採固定時鐘和合成 API 回應。
 產生的資料檔會共用重複的 Flex 子樹，載入時還原為彼此獨立的訊息物件。
@@ -216,13 +218,12 @@ LINE URL scheme 以 iOS／Android 為主要支援平台；桌機須另在手機 
 ```powershell
 uv run python scripts\build_flex_preview.py
 uv run python -m http.server 5500 --bind 127.0.0.1 --directory .
-# 開啟 http://localhost:5500/frontend/flex-preview.html
-uv run pytest tests\test_flex_theme.py tests\test_bus_routes.py tests\test_flex_preview.py tests\test_liff_message.py tests\test_modules.py tests\test_callback.py tests\test_transport.py tests\test_tdx.py
+# 開啟 http://localhost:5500/flex-preview/index.html
+uv run pytest tests\test_flex_theme.py tests\test_bus_routes.py tests\test_flex_preview.py tests\test_liff_message.py tests\test_modules.py tests\test_callback.py tests\test_transport.py
 node --test tests\frontend_flex_preview.test.cjs
 ```
 
-更改 builder 或模板後，重新產生並一起提交 `frontend/flex-preview-data.js`，
-避免文件與預覽落後。網站頁面使用既有 CSS tokens，不增加 UI 套件或字型下載。
-LINE Flex 的平台特定尺寸留在 Python／Jinja，不把網站 CSS 單位直接送給 LINE。
-Hosting 建置排除 `flex-preview*`，避免把示範資料、未啟用的開館模板與示例 LIFF ID
-當成正式頁面發布。
+更改 builder 或模板後，重新產生並一起提交 `flex-preview/flex-preview-data.js`，
+避免文件與預覽落後。預覽頁沿用 `flex-preview/tokens.css`，不增加 UI 套件或字型下載。
+LINE Flex 的平台特定尺寸留在 Python，不把網站 CSS 單位直接送給 LINE。
+`flex-preview/` 只供本機預覽與測試，不包含真實憑證，也不會隨容器部署上線。

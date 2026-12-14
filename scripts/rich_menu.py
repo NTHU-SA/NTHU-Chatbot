@@ -5,6 +5,7 @@ import json
 import os
 import re
 import struct
+import sys
 import tempfile
 from pathlib import Path
 from uuid import uuid4
@@ -21,8 +22,12 @@ from linebot.v3.messaging import (
     UpdateRichMenuAliasRequest,
 )
 
-from src.app.handlers.postbacks import action_data, decode
-from src.core.locale import choice_text
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from chatbot.app.handlers.postbacks import action_data, decode  # noqa: E402
+from chatbot.core.locale import choice_text  # noqa: E402
 
 load_dotenv()
 configuration = Configuration(access_token=os.getenv("LINE_CHANNEL_ACCESS_TOKEN"))

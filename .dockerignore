@@ -23,5 +23,7 @@ firebase.json
 .coverage
 coverage.xml
 htmlcov
-frontend
+chat
+flex-preview
+docs
 build

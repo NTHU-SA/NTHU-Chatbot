@@ -1,9 +1,17 @@
 import os
+import sys
+from pathlib import Path
 
 import uvicorn
 from dotenv import load_dotenv
 
-from log import logger
+SRC_DIR = str(Path(__file__).resolve().parent / "src")
+if SRC_DIR not in sys.path:
+    sys.path.insert(0, SRC_DIR)
+    pythonpath = os.environ.get("PYTHONPATH")
+    os.environ["PYTHONPATH"] = f"{SRC_DIR}{os.pathsep}{pythonpath}" if pythonpath else SRC_DIR
+
+from chatbot.log import logger  # noqa: E402
 
 load_dotenv()
 
@@ -12,14 +20,13 @@ if __name__ == "__main__":
         logger.info("🚀 Running in Development mode")
         os.environ["LOGURU_LEVEL"] = "DEBUG"
         uvicorn.run(
-            "src.app:create_app",
+            "chatbot.app:create_app",
             factory=True,
             host="0.0.0.0",
             port=int(os.getenv("PORT") or 5000),
             log_config=None,
             log_level=None,
             reload=True,  # reload the server every time code changes
-            timeout_keep_alive=75,  # LIFF 對話使用 SSE 長連線
             proxy_headers=True,
             forwarded_allow_ips="*",
         )
@@ -27,13 +34,12 @@ if __name__ == "__main__":
         logger.info("🚀 Running in Production mode")
         os.environ["LOGURU_LEVEL"] = "ERROR"
         uvicorn.run(
-            "src.app:create_app",
+            "chatbot.app:create_app",
             factory=True,
             host="0.0.0.0",
             port=int(os.getenv("PORT") or 5000),
             log_config=None,
             log_level=None,
-            timeout_keep_alive=75,  # LIFF 對話使用 SSE 長連線
             proxy_headers=True,  # Cloud Run 前端代理的 X-Forwarded-* 標頭
             forwarded_allow_ips="*",
         )

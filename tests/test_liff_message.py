@@ -1,4 +1,4 @@
-from templates.messages import liff_url, open_web_chat
+from chatbot.templates.messages import liff_url, open_web_chat
 
 LIFF_ID = "1234567890-abcdefgh"
 BASE = f"https://liff.line.me/{LIFF_ID}"

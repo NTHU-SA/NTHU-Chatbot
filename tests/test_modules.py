@@ -1,17 +1,16 @@
 import copy
 from datetime import datetime
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from src.app.handlers.command_handler import command_handler
-from src.app.handlers.postbacks import decode
-from src.core.locale import current_locale
-from src.modules import dining, laundry, sports
-from src.modules import map as campus_map
-from src.modules.bus import bus
-from src.modules.library import library
-from src.utils import announcecrawler
+from chatbot.app.handlers.command_handler import command_handler
+from chatbot.app.handlers.postbacks import decode
+from chatbot.core.locale import current_locale
+from chatbot.modules import dining, laundry, sports
+from chatbot.modules import map as campus_map
+from chatbot.modules.bus import bus
+from chatbot.modules.library import library
+from chatbot.utils import announcecrawler
 
 
 def command(**params):
@@ -188,15 +187,14 @@ async def test_bus_arrivals_use_detailed_schedules_and_escape_json():
     assert "First line\nSecond line" in rows
 
 
-async def test_bus_empty_schedules_explain_why_there_is_nothing_to_show(monkeypatch):
-    monkeypatch.setenv("TRANSPORT_ENABLED", "false")
+async def test_bus_empty_schedules_explain_why_there_is_nothing_to_show():
     """空班表不再只回一句抱歉，而是說明是尚未發車還是末班已過。"""
     with fake_api(bus, []):
         messages = await bus.query_stop_bus(command(stop_name="North Gate"))
     assert len(messages) == 2
     assert messages[0].type == "text"
     actions = [decode(item.action.data).action for item in messages[1].quick_reply.items]
-    assert "shuttle.timetable" not in actions and "shuttle.arrivals" in actions
+    assert "shuttle.timetable" in actions and "shuttle.arrivals" in actions
     bubble = messages[1].contents
     assert bubble.type == "bubble"
     # 班表整個拿不到時首末班為 None，必定是「今日無班次」，與時鐘無關
@@ -443,8 +441,11 @@ async def test_map_missing_location_query_does_not_call_api():
     assert messages[0].type == "text"
 
 
-async def test_map_picker_uses_canonical_locations_endpoint(monkeypatch):
-    monkeypatch.delenv("CORS_ALLOWED_ORIGINS", raising=False)
+async def test_map_picker_uses_canonical_locations_endpoint():
+    expected_urls = [
+        "https://data.nthusa.tw/maps/images/NTHU_road.jpg",
+        "https://data.nthusa.tw/maps/images/google_nthu.jpg",
+    ]
     locations = [
         {
             "name": "總圖書館",
@@ -462,13 +463,8 @@ async def test_map_picker_uses_canonical_locations_endpoint(monkeypatch):
         current_locale.reset(token)
     get.assert_awaited_once_with("/locations")
     assert [message.type for message in messages] == ["image", "image", "text"]
-    assert [message.original_content_url for message in messages[:2]] == list(
-        campus_map.CAMPUS_MAP_IMAGE_URLS
-    )
-    assert [message.preview_image_url for message in messages[:2]] == [
-        f"{campus_map.DEFAULT_CAMPUS_MAP_PREVIEW_ORIGIN}/{path}"
-        for path in campus_map.CAMPUS_MAP_PREVIEW_PATHS
-    ]
+    assert [message.original_content_url for message in messages[:2]] == expected_urls
+    assert [message.preview_image_url for message in messages[:2]] == expected_urls
     assert "3D campus guide" in messages[2].text
     assert campus_map.CAMPUS_3D_MAP_URL in messages[2].text
     assert "You can also enter where you want to go" in messages[2].text
@@ -483,22 +479,6 @@ async def test_map_picker_keeps_images_when_locations_are_unavailable():
     assert [message.type for message in messages] == ["image", "image", "text"]
     assert "目前沒有地點資料" in messages[2].text
     assert campus_map.CAMPUS_3D_MAP_URL in messages[2].text
-
-
-def test_map_picker_previews_are_small_and_follow_the_deployment_origin(monkeypatch):
-    frontend = Path(__file__).resolve().parents[1] / "frontend"
-    for path in campus_map.CAMPUS_MAP_PREVIEW_PATHS:
-        assert (frontend / path).stat().st_size <= 1_000_000
-
-    monkeypatch.setenv(
-        "CORS_ALLOWED_ORIGINS",
-        "http://localhost:5500, https://nthusa-chatbot-staging.web.app",
-    )
-    messages = campus_map.campus_map_messages()
-    assert all(
-        message.preview_image_url.startswith("https://nthusa-chatbot-staging.web.app/")
-        for message in messages
-    )
 
 
 async def test_map_exact_matches_still_take_priority_over_fuzzy_results():
@@ -540,19 +520,9 @@ async def test_map_english_name_matches_exactly_and_localizes_location_card():
     assert messages[0].address == "Student Club Room"
 
 
-async def test_department_directory_fetches_canonical_directory():
-    from src.app import _fetch_departments
-    from src.utils import nthuapi
-
-    units = [{"name": "資訊工程學系", "index": "CS"}]
-    with patch.object(nthuapi, "get", new=AsyncMock(return_value=units)) as get:
-        assert await _fetch_departments() == units
-    get.assert_awaited_once_with("/directory")
-
-
 # -- registration --
 async def test_magic_share_command_uses_current_branding_without_duplicate_menu_entry():
-    from src.app.handlers.command_handler import command_handler
+    from chatbot.app.handlers.command_handler import command_handler
 
     messages = await command_handler.process_message("@神奇海螺/分享清華校園情報員", "user")
     assert messages[0].text == "汪！歡迎分享給更多朋友認識我！"
@@ -565,15 +535,15 @@ async def test_magic_share_command_uses_current_branding_without_duplicate_menu_
 
 def test_tzaiwu_module_is_removed():
     """載物書院功能已停用：指令前綴與模組都不能再被註冊。"""
-    from src.app.handlers.command_handler import command_handler
+    from chatbot.app.handlers.command_handler import command_handler
 
     assert "tzaiwu" not in command_handler.modules
     assert "載物書院" not in command_handler.prefix_to_module_name
 
 
 def test_menu_module_points_at_real_modules():
-    from src.app.handlers.command_handler import command_handler
-    from src.modules import menu  # noqa: F401 - registers commands
+    from chatbot.app.handlers.command_handler import command_handler
+    from chatbot.modules import menu  # noqa: F401 - registers commands
 
     for registered in command_handler.modules["menu"].commands.values():
         data = registered.menu_info.actions[0].data
@@ -583,7 +553,7 @@ def test_menu_module_points_at_real_modules():
 
 def test_developer_test_module_is_not_exposed():
     """開發測試用的指令（會 sleep 佔住 worker）不能在正式環境被任何人觸發。"""
-    from src.app.handlers.command_handler import command_handler
+    from chatbot.app.handlers.command_handler import command_handler
 
     assert "dev" not in command_handler.modules
     assert "開發者" not in command_handler.prefix_to_module_name
@@ -593,7 +563,7 @@ async def test_commands_are_logged_without_user_text():
     """隱私權政策承諾 @ 指令只記錄使用的功能：指令文字、參數與錯誤細節都不能進 log。"""
     from loguru import logger
 
-    from src.app.handlers.command_handler import command_handler
+    from chatbot.app.handlers.command_handler import command_handler
 
     lines: list[str] = []
     sink = logger.add(lines.append, level="DEBUG", format="{message}")
@@ -608,7 +578,7 @@ async def test_commands_are_logged_without_user_text():
 
 
 async def test_job_intro_uses_only_dates_visible_in_the_carousel():
-    from src.app.handlers.command_handler import command_handler
+    from chatbot.app.handlers.command_handler import command_handler
 
     articles = [
         {"title": str(index), "date": stamp, "link": "https://www.nthu.edu.tw/"}

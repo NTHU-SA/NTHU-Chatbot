@@ -1,7 +1,7 @@
 [project]
 name = "nthu-chatbot"
 version = "1.0.0"
-description = "國立清華大學學生會 LINE 校園助理（Messaging API webhook + LIFF 對話 API）"
+description = "國立清華大學學生會 LINE 校園助理（Messaging API webhook）"
 readme = "README.md"
 requires-python = ">=3.15,<3.16"
 dependencies = [
@@ -11,13 +11,9 @@ dependencies = [
     "httpx>=0.28,<1",
     "line-bot-sdk>=3.26,<4",
     "loguru>=0.7,<1",
-    "openai>=3.23,<4",
-    "openai-agents>=0.22,<1",
     "pydantic>=2.14,<3",
-    "pyjwt[crypto]>=2.10,<3",
     "python-dotenv>=1.2,<2",
     "pyyaml>=6.0,<7",
-    "trafilatura>=2.0,<3",
     "uvicorn>=0.54,<1",
 ]
 
@@ -39,8 +35,8 @@ default-groups = ["dev", "test"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# 專案不是安裝的套件（tool.uv.package = false）：讓 `uv run pytest` 也能 import src、templates
-pythonpath = ["."]
+# 專案不是安裝的套件（tool.uv.package = false）：讓 `uv run pytest` 也能 import chatbot 與 scripts
+pythonpath = ["src", "."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 # 測試卡住超過 2 分鐘時印出所有執行緒的 stack trace（CI 上排查用）
@@ -50,7 +46,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["src", "templates"]
+source = ["src/chatbot"]
 
 [tool.coverage.report]
 show_missing = true
@@ -61,7 +57,7 @@ fail_under = 85
 [tool.ruff]
 target-version = "py315"
 line-length = 100
-extend-exclude = ["data", "build", "scripts/*.png"]
+extend-exclude = ["data", "build", "scripts/*.png", "chat"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
@@ -69,8 +65,8 @@ select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
 ignore = ["B008"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["src", "templates", "tests"]
+known-first-party = ["chatbot", "scripts", "tests"]
 
 [tool.ruff.lint.per-file-ignores]
 # 模組套件以 star import 觸發指令註冊
-"src/modules/*/__init__.py" = ["F403"]
+"src/chatbot/modules/*/__init__.py" = ["F403"]

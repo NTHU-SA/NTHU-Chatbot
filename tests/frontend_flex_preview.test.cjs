@@ -4,8 +4,8 @@ const { join } = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const script = readFileSync(join(__dirname, "..", "frontend", "js", "flex-preview.js"), "utf8");
-const dataScript = readFileSync(join(__dirname, "..", "frontend", "flex-preview-data.js"), "utf8");
+const script = readFileSync(join(__dirname, "..", "flex-preview", "flex-preview.js"), "utf8");
+const dataScript = readFileSync(join(__dirname, "..", "flex-preview", "flex-preview-data.js"), "utf8");
 const contents = {
   type: "bubble",
   body: {
