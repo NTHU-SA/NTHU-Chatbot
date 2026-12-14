@@ -846,3 +846,15 @@ async def test_choosing_a_timetable_then_a_direction_keeps_the_timetable(monkeyp
     messages = await command_handler.process_message("@公車/校巴 day=weekday", "test")
     uphill = messages[-1].quick_reply.items[0].action.data
     assert "day=weekday" in uphill and "direction=up" in uphill
+
+
+def test_card_titles_name_the_thing_not_the_instruction():
+    """其他卡的標題都是名詞（校園交通、校車班表、新竹市公車），只有這張是句子。
+
+    指引句移到內文，標題和入口按鈕用同一個名字，點進去才對得上。
+    """
+    for lang, expected in (("zh", "校園接駁車"), ("en", "Campus Shuttle")):
+        card = direction_bubble(lang)
+        assert card["header"]["contents"][0]["text"] == expected
+        guidance = card["body"]["contents"][0]["text"]
+        assert "選方向" in guidance or "Choose a direction" in guidance

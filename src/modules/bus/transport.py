@@ -113,7 +113,10 @@ async def city_view(event):
             actions=[tracker, back()],
         )
     names, en = CITY_STOPS[stop]
+    # 站名當標題（這張卡講的就是這一站），副標說明是哪一種車 —— 和校車到站卡
+    # 的「紅線 ／ 綜二館 · 下山」同一個模式。
     title = ui(names[0], en)
+    subtitle = ui("新竹市公車", "Hsinchu City Bus")
     controls = [
         refresh(view, stop=stop),
         tracker,
@@ -123,7 +126,7 @@ async def city_view(event):
         data = await tdx.bus_arrivals("city", "", names)
     except TransportUnavailable:
         logger.info("Transport query=city outcome=unavailable")
-        return comparison(title, [], note=unavailable(), actions=controls)
+        return comparison(title, [], note=unavailable(), heading=subtitle, actions=controls)
     views = city_arrivals(data, lang, datetime.now(TZ))
     note = "" if views else ui("此站暫無即時資料。", "No live data is available for this stop.")
     route_links = {
@@ -135,6 +138,7 @@ async def city_view(event):
         title,
         route_groups(views),
         note=note,
+        subtitle=subtitle,
         actions=controls,
         route_links=route_links,
     )
