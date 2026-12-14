@@ -849,11 +849,11 @@ async def test_choosing_a_timetable_then_a_direction_keeps_the_timetable(monkeyp
 
 
 def test_card_titles_name_the_thing_not_the_instruction():
-    """其他卡的標題都是名詞（校園交通、校車班表、新竹市公車），只有這張是句子。
+    """其他卡的標題都是名詞（校園交通、校巴班表、新竹市公車），只有這張是句子。
 
-    指引句移到內文，標題和入口按鈕用同一個名字，點進去才對得上。
+    指引句移到內文，標題和入口按鈕用同一個名字（校園公車），點進去才對得上。
     """
-    for lang, expected in (("zh", "校園接駁車"), ("en", "Campus Shuttle")):
+    for lang, expected in (("zh", "校園公車"), ("en", "Campus Shuttle")):
         card = direction_bubble(lang)
         assert card["header"]["contents"][0]["text"] == expected
         guidance = card["body"]["contents"][0]["text"]

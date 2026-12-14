@@ -547,7 +547,7 @@ def direction_title(lang: str = "zh") -> str:
     altText 只佔通知列與聊天列表的一行，整張卡的內容塞進去會被截斷；其他卡
     也都只放標題。
     """
-    return tr(lang, "校園接駁車", "Campus Shuttle")
+    return tr(lang, "校園公車", "Campus Shuttle")
 
 
 # 校方班表只分平日／假日，沒有行事曆：國定假日會照平日班表顯示
