@@ -5,29 +5,28 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
 
 from linebot.v3.messaging import FlexContainer, FlexMessage  # noqa: E402
 
-from src.app.handlers.command_handler import command_handler  # noqa: E402
-from src.app.handlers.postbacks import decode  # noqa: E402
-from src.core.locale import choice_text, current_locale, ui  # noqa: E402
-from src.infrastructure.transport.tdx import TransportUnavailable  # noqa: E402
-from src.modules import dining  # noqa: E402
-from src.modules import help as help_module  # noqa: E402
-from src.modules.bus import bus, transport  # noqa: E402
-from src.modules.library import library  # noqa: E402
-from src.utils import nthuapi  # noqa: E402
-from templates.messages import help_message, open_web_chat, system_message  # noqa: E402
-from templates.messages.bus_message import no_bus_bubble  # noqa: E402
-from templates.messages.library_message import library_info_bubble  # noqa: E402
-from templates.messages.onboarding_message import welcome_messages  # noqa: E402
+from chatbot.app.handlers.command_handler import command_handler  # noqa: E402
+from chatbot.app.handlers.postbacks import decode  # noqa: E402
+from chatbot.core.locale import choice_text, current_locale, ui  # noqa: E402
+from chatbot.modules import dining  # noqa: E402
+from chatbot.modules import help as help_module  # noqa: E402
+from chatbot.modules.bus import bus, transport  # noqa: E402
+from chatbot.modules.library import library  # noqa: E402
+from chatbot.templates.messages import help_message, open_web_chat, system_message  # noqa: E402
+from chatbot.templates.messages.bus_message import no_bus_bubble  # noqa: E402
+from chatbot.templates.messages.library_message import library_info_bubble  # noqa: E402
+from chatbot.templates.messages.onboarding_message import welcome_messages  # noqa: E402
+from chatbot.utils import nthuapi  # noqa: E402
 
-OUTPUT = ROOT / "frontend" / "flex-preview-data.js"
+OUTPUT = ROOT / "flex-preview" / "flex-preview-data.js"
 PREVIEW_LIFF_ID = "0000000000-preview"
 
 
@@ -55,20 +54,17 @@ def shuttle(line, minute, note="", vehicle="large-sized_bus"):
 
 
 def bike_data():
-    stations, counts = [], []
-    for uid, bikes, docks in [("north", 0, 8), ("snackbar", 9, 5), ("delta", 4, 2)]:
-        name = transport.BIKE_STOPS[uid][0]
-        stations.append({"StationUID": uid, "StationName": {"Zh_tw": f"YouBike2.0_{name}"}})
-        counts.append(
-            {
-                "StationUID": uid,
-                "ServiceStatus": 1,
-                "AvailableRentBikes": bikes,
-                "AvailableReturnBikes": docks,
-                "UpdateTime": NOW.isoformat(),
-            }
-        )
-    return stations, counts
+    return [
+        {
+            "station_id": transport.BIKE_STOPS[uid][0],
+            "status": "live",
+            "available_rent_bikes": bikes,
+            "available_return_bikes": docks,
+            "source_updated_at": NOW.isoformat(),
+            "is_fresh": True,
+        }
+        for uid, bikes, docks in [("north", 0, 8), ("snackbar", 9, 5), ("delta", 4, 2)]
+    ]
 
 
 def coach_data():
@@ -91,18 +87,26 @@ def coach_data():
     }
     return [
         {
-            "StopUID": f"{direction}-{sequence}",
-            "StopSequence": sequence,
-            "StopName": {"Zh_tw": zh, "En": en},
-            "Direction": direction,
-            "StopStatus": 0,
-            "EstimateTime": seconds,
-            "SrcUpdateTime": NOW.isoformat(),
+            "route_id": "2011",
+            "route_name": "2011",
+            "direction": direction,
+            "stops": [
+                {
+                    "stop_uid": f"{direction}-{sequence}",
+                    "stop_sequence": sequence,
+                    "stop_name": zh,
+                    "stop_name_en": en,
+                    "status": "normal",
+                    "estimate_seconds": seconds,
+                    "source_updated_at": NOW.isoformat(),
+                    "is_fresh": True,
+                }
+                for sequence, ((zh, en), seconds) in enumerate(
+                    zip(stop_names, (720, 540, 360, 180, 60, 0), strict=False), start=1
+                )
+            ],
         }
         for direction, stop_names in coach_stops.items()
-        for sequence, ((zh, en), seconds) in enumerate(
-            zip(stop_names, (720, 540, 360, 180, 60, 0), strict=False), start=1
-        )
     ]
 
 
@@ -115,8 +119,6 @@ async def build_samples() -> list[dict]:
                 patch.object(bus, "datetime", PreviewClock),
                 patch.object(transport, "datetime", PreviewClock),
                 patch.object(library, "datetime", PreviewClock),
-                patch.object(bus, "transport_enabled", return_value=True),
-                patch.object(transport, "transport_enabled", return_value=True),
                 patch.object(bus, "_day_bounds", AsyncMock(return_value=("07:00", "22:00"))),
                 patch.object(dining, "_get_today_day_of_week", return_value="weekday"),
             ):
@@ -142,7 +144,6 @@ async def language_samples(lang):
         "random": "dining.random",
         "direction": "transport.shuttle",
         "transport": "transport.open",
-        "bus-menu": "transport.open",
         "announcements": "shuttle.notices",
         "city-stops": "transport.city",
         "transport-coach": "transport.coach",
@@ -205,13 +206,13 @@ async def language_samples(lang):
     ]
     query = "@公車/校巴到站 stop=general2 direction=up"
     await command("bus", "校巴到站", "每條線一張卡，時間依班表推估。", query, schedules)
-    with patch.object(transport.tdx, "bus_arrivals", AsyncMock(return_value=coach_data())):
-        await command(
-            "transport-coach",
-            "豪泰客運 2011",
-            "左右滑看兩個方向，各站顯示下一班。",
-            "@公車/交通客運",
-        )
+    await command(
+        "transport-coach",
+        "豪泰客運 2011",
+        "左右滑看兩個方向，各站顯示下一班。",
+        "@公車/交通客運",
+        coach_data(),
+    )
 
     welcome = welcome_messages(None)
     add("welcome", "加入好友 · 選擇語言", "雙語自介後，選擇繁體中文或 English。", welcome)
@@ -233,30 +234,46 @@ async def language_samples(lang):
 
     city = [
         {
-            "RouteName": {"Zh_tw": number},
-            "Direction": direction,
-            "StopStatus": 0,
-            "DestinationStopName": {"Zh_tw": zh, "En": en},
-            "EstimateTime": seconds,
-            "SrcUpdateTime": NOW.isoformat(),
+            "stop_id": "清大南大校區",
+            "stop_name": "清大南大校區",
+            "stop_name_en": "Nanda Campus",
+            "arrivals": [
+                {
+                    "route_name": number,
+                    "sub_route_name": number,
+                    "direction": direction,
+                    "status": "normal",
+                    "destination": zh,
+                    "destination_en": en,
+                    "estimate_seconds": seconds,
+                    "source_updated_at": NOW.isoformat(),
+                    "is_fresh": True,
+                    "tracking_url": (
+                        f"https://id.hccg.gov.tw/BusStatus/LiveBusMap/{number}-{direction}"
+                    ),
+                }
+                for number, direction, zh, en, seconds in [
+                    ("83", 0, "清大南大校區", "Nanda Campus", 180),
+                    ("83", 1, "清大北校門", "North Gate", 420),
+                    ("72", 0, "火車站", "Train Station", 540),
+                ]
+            ],
         }
-        for number, direction, zh, en, seconds in [
-            ("83", 0, "清大南大校區", "Nanda Campus", 180),
-            ("83", 1, "清大北校門", "North Gate", 420),
-            ("72", 0, "火車站", "Train Station", 540),
-        ]
     ]
-    with patch.object(transport.tdx, "bus_arrivals", AsyncMock(return_value=city)):
-        await command(
-            "transport-city",
-            "新竹市公車",
-            "全部路線與方向放在大表，路線可開啟新竹通。",
-            "@公車/交通市公車 stop=nanda",
-        )
-    with patch.object(transport.tdx, "bikes", AsyncMock(return_value=bike_data())):
-        await command(
-            "transport-bike", "YouBike", "比較四站可借與可還，區分 0 和缺值。", "@公車/交通YouBike"
-        )
+    await command(
+        "transport-city",
+        "新竹市公車",
+        "全部路線與方向放在大表，路線可開啟新竹通。",
+        "@公車/交通市公車 stop=nanda",
+        city,
+    )
+    await command(
+        "transport-bike",
+        "YouBike",
+        "比較四站可借與可還，區分 0 和缺值。",
+        "@公車/交通YouBike",
+        bike_data(),
+    )
     await notice("arts", "藝文活動", "藝文活動", "校園秋季室內樂音樂會", "@公佈欄/清華藝文活動")
     await notice(
         "announcements",
@@ -360,12 +377,6 @@ async def language_samples(lang):
         "提問、指令與提醒。",
         [help_message(help_module.visible_prefixes(), PREVIEW_LIFF_ID)],
     )
-    add(
-        "bus-menu",
-        "校巴選單",
-        "未啟用校外交通時的入口。",
-        bus.bus_menu(SimpleNamespace(params={}), expanded=False),
-    )
     await command("transport", "校園交通", "四項交通查詢共用一張選單。", "@公車")
     await command(
         "laundry",
@@ -394,13 +405,9 @@ async def language_samples(lang):
                 f"menu-{module}", f"{prefix}選單", "點選按鈕查看聊天室會顯示的訊息。", f"@{prefix}"
             )
 
-    with patch.object(transport.tdx, "bus_arrivals", AsyncMock(side_effect=TransportUnavailable)):
-        await command(
-            "transport-city-error",
-            "市公車連線異常",
-            "服務中斷時仍可重試或返回。",
-            "@公車/交通市公車 stop=nanda",
-        )
+    with patch.object(nthuapi, "get", AsyncMock(side_effect=ValueError("unavailable"))):
+        messages = await command_handler.process_message("@公車/交通市公車 stop=nanda", "preview")
+    add("transport-city-error", "市公車連線異常", "服務中斷時仍可重試或返回。", messages)
     await command("empty", "查無公告", "只送空結果提示與返回按鈕。", "@公佈欄/清華校內工讀", [])
     await command(
         "bus-unknown", "校巴路線待確認", "缺少路線時不依車種猜測。", query, [shuttle("", 10)]

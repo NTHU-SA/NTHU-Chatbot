@@ -1,33 +1,4 @@
 {
-  "indexes": [
-    {
-      "collectionGroup": "conversations",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {"fieldPath": "userId", "order": "ASCENDING"},
-        {"fieldPath": "lastMessageAt", "order": "DESCENDING"}
-      ]
-    },
-    {
-      "collectionGroup": "conversations",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {"fieldPath": "userId", "order": "ASCENDING"},
-        {"fieldPath": "lastMessageAt", "order": "ASCENDING"}
-      ]
-    }
-  ],
-  "fieldOverrides": [
-    {"collectionGroup": "guestSessions", "fieldPath": "messages", "indexes": []},
-    {"collectionGroup": "guestSessions", "fieldPath": "expiresAt", "ttl": true, "indexes": []},
-    {"collectionGroup": "guestBudgets", "fieldPath": "expiresAt", "ttl": true, "indexes": []},
-    {"collectionGroup": "messages", "fieldPath": "content", "indexes": []},
-    {"collectionGroup": "messages", "fieldPath": "toolCalls", "indexes": []},
-    {"collectionGroup": "messages", "fieldPath": "tokenUsage", "indexes": []},
-    {"collectionGroup": "identities", "fieldPath": "metadata", "indexes": []},
-    {"collectionGroup": "usage", "fieldPath": "expiresAt", "ttl": true, "indexes": []},
-    {"collectionGroup": "auditLog", "fieldPath": "expiresAt", "ttl": true, "indexes": []},
-    {"collectionGroup": "users", "fieldPath": "expiresAt", "ttl": true, "indexes": []},
-    {"collectionGroup": "quotaCarryover", "fieldPath": "expiresAt", "ttl": true, "indexes": []}
-  ]
+  "indexes": [],
+  "fieldOverrides": []
 }

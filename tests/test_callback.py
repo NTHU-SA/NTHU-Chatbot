@@ -12,18 +12,17 @@ from fastapi.testclient import TestClient
 from linebot.v3.messaging import ApiException
 from linebot.v3.webhook import WebhookParser
 
-from src.app import create_app
-from src.app.handlers.postbacks import decode, encode
-from src.app.routes.callback import MODULE_DISABLED_MESSAGE
-from src.application.models.identity import AccountDisabledError
-from src.application.services.chat_store import MemoryChatStore
-from src.application.services.module_registry import StaticModuleRegistry
-from src.application.services.usage_stats import MemoryUsageStats
-from src.application.services.user_store import MemoryUserStore
-from tests.fakes import TEST_LIFF_ID, TEST_USR, make_settings
+from chatbot.app import create_app
+from chatbot.app.handlers.postbacks import decode, encode
+from chatbot.app.routes.callback import MODULE_DISABLED_MESSAGE
+from chatbot.application.services.module_registry import StaticModuleRegistry
+from chatbot.application.services.usage_stats import MemoryUsageStats
+from chatbot.infrastructure.firebase.module_registry import FirestoreModuleRegistry
+from chatbot.infrastructure.firebase.usage_stats import FirestoreUsageStats
+from tests.fakes import TEST_LIFF_ID, make_settings
 
 LIFF_BASE = f"https://liff.line.me/{TEST_LIFF_ID}"
-PROCESS_MESSAGE = "src.app.routes.callback.command_handler.process_message"
+PROCESS_MESSAGE = "chatbot.app.routes.callback.command_handler.process_message"
 
 
 @pytest.fixture
@@ -32,10 +31,6 @@ def webhook_app():
     app.state.settings = make_settings()
     app.state.parser = WebhookParser("test-secret")
     app.state.messaging_api = AsyncMock()
-    app.state.user_store = AsyncMock()
-    app.state.identity_service = AsyncMock()
-    # 預設：這個 LINE 已綁定 NTHUSA ID
-    app.state.identity_service.find_line_user.return_value = TEST_USR
     app.state.module_registry = StaticModuleRegistry()
     app.state.usage_stats = MemoryUsageStats()
     return app
@@ -89,24 +84,18 @@ def counted(app) -> dict[str, int]:
     return {field: count for (_, field), count in app.state.usage_stats.counts.items()}
 
 
-def assert_nothing_stored_per_user(app):
-    """聊天室只累計總數：不寫入任何個人資料（綁定了也一樣）。"""
-    assert app.state.user_store.mock_calls == []
-
-
 def test_signature_required_and_validated_before_processing(post, webhook_app):
     assert post.client.post("/callback", json={}).status_code == 400
     assert (
         post.client.post("/callback", json={}, headers={"X-Line-Signature": "invalid"}).status_code
         == 400
     )
-    webhook_app.state.identity_service.find_line_user.assert_not_awaited()
+    assert webhook_app.state.usage_stats.counts == {}
+    webhook_app.state.messaging_api.reply_message.assert_not_awaited()
 
 
 def test_free_text_replies_liff_button_with_question(post, webhook_app):
     assert post([event(text="機器學習的課")]).status_code == 200
-    webhook_app.state.identity_service.find_line_user.assert_awaited_once_with("user-1")
-    assert_nothing_stored_per_user(webhook_app)
     assert counted(webhook_app) == {"messages": 1}
     (message,) = replied_messages(webhook_app)
     assert message.type == "flex"
@@ -124,34 +113,18 @@ def test_group_text_gets_liff_button_without_question(post, webhook_app):
     assert message.contents.footer.contents[0].action.uri == LIFF_BASE + "?lang=zh"
     webhook_app.state.messaging_api.show_loading_animation.assert_not_awaited()
     webhook_app.state.messaging_api.get_rich_menu_id_of_user.assert_not_awaited()
-    # 群組發言者沒有和 bot 建立關係：不查詢、不寫入任何使用者資料
-    webhook_app.state.identity_service.find_line_user.assert_not_awaited()
-    assert_nothing_stored_per_user(webhook_app)
     assert counted(webhook_app) == {"messages": 1}
 
 
 def test_command_uses_command_handler_and_loading_animation(post, webhook_app):
     with patch(PROCESS_MESSAGE, new=AsyncMock(return_value="Command answer")) as process:
         assert post([event(text="@公車")]).status_code == 200
-    process.assert_awaited_once_with("@公車", TEST_USR, run=ANY)
+    process.assert_awaited_once_with("@公車", None, run=ANY)
     loading = webhook_app.state.messaging_api.show_loading_animation.await_args.args[0]
     assert loading.chat_id == "user-1"
     (message,) = replied_messages(webhook_app)
     assert message.text == "Command answer"
     assert counted(webhook_app) == {"messages": 1, "modules.bus": 1}
-    assert_nothing_stored_per_user(webhook_app)
-
-
-def test_unbound_line_user_gets_the_same_service_and_nothing_is_created(post, webhook_app):
-    """聊天室不需要登入：沒綁定 NTHUSA ID 的人一樣能用指令，只是不會有任何個人資料。"""
-    webhook_app.state.identity_service.find_line_user.return_value = None
-    with patch(PROCESS_MESSAGE, new=AsyncMock(return_value="Command answer")) as process:
-        assert post([event(text="@公車")]).status_code == 200
-    process.assert_awaited_once_with("@公車", None, run=ANY)
-    webhook_app.state.messaging_api.show_loading_animation.assert_awaited_once()
-    assert replied_messages(webhook_app)[0].text == "Command answer"
-    assert counted(webhook_app) == {"messages": 1, "modules.bus": 1}
-    assert_nothing_stored_per_user(webhook_app)
 
 
 def test_disabled_module_replies_fixed_message(post, webhook_app):
@@ -169,7 +142,7 @@ def test_a_quest_task_respects_the_disabled_switch_of_the_feature_it_runs(post, 
     webhook_app.state.module_registry = StaticModuleRegistry(disabled={"library"})
     payload = event(kind="postback")
     payload["postback"] = {"data": encode("onboarding.task", "zh", n="library", done="bus")}
-    with patch("src.modules.library.library.nthuapi.get", new=AsyncMock()) as library_api:
+    with patch("chatbot.modules.library.library.nthuapi.get", new=AsyncMock()) as library_api:
         assert post([payload]).status_code == 200
     library_api.assert_not_awaited()
     notice, card = replied_messages(webhook_app)
@@ -187,19 +160,11 @@ def test_a_quest_task_counts_the_feature_it_runs(post, webhook_app):
     assert counted(webhook_app) == {"postbacks": 1, "modules.onboarding": 1, "modules.bus": 1}
 
 
-def test_disabled_account_gets_no_reply(post, webhook_app):
-    webhook_app.state.identity_service.find_line_user.side_effect = AccountDisabledError("x")
-    assert post([event(text="@公車")]).status_code == 200
-    webhook_app.state.messaging_api.reply_message.assert_not_awaited()
-
-
 @pytest.mark.parametrize("text", ["說明", "help", "？"])
 def test_help_keyword_routes_to_help_command(post, text):
     with patch(PROCESS_MESSAGE, new=AsyncMock(return_value="help")) as process:
         post([event(text=text)])
-    process.assert_awaited_once_with(
-        "@說明 lang=en" if text == "help" else "@說明", TEST_USR, run=ANY
-    )
+    process.assert_awaited_once_with("@說明 lang=en" if text == "help" else "@說明", None, run=ANY)
 
 
 def test_help_command_renders_usage_bubble(post, webhook_app):
@@ -220,7 +185,6 @@ def test_follow_sends_the_quest_welcome_and_stores_nothing(post, webhook_app):
     """加好友送雙語問候和語言選單。進度編在按鈕裡，不留個人紀錄。"""
     assert post([event(kind="follow")]).status_code == 200
     assert counted(webhook_app) == {"follows": 1}
-    assert_nothing_stored_per_user(webhook_app)
     greeting, card = replied_messages(webhook_app)
     assert greeting.type == "text" and card.type == "flex"
     assert "清華校園情報員" in greeting.text
@@ -231,7 +195,7 @@ def test_follow_sends_the_quest_welcome_and_stores_nothing(post, webhook_app):
 
 
 def test_welcome_greets_by_name_using_the_line_user_id(post, webhook_app):
-    """要用 LINE userId 查名字 —— 內部 id LINE 不認得，傳錯會永遠查不到。"""
+    """要用 LINE userId 查名字，查不到或失敗時仍送出預設問候。"""
     webhook_app.state.messaging_api.get_profile.return_value = SimpleNamespace(display_name="小明")
     assert post([event(kind="follow")]).status_code == 200
     webhook_app.state.messaging_api.get_profile.assert_awaited_once_with("user-1")
@@ -250,7 +214,7 @@ def test_welcome_still_goes_out_when_the_profile_cannot_be_read(post, webhook_ap
 
 
 def test_share_postback_returns_working_friend_and_share_links(post, webhook_app):
-    from templates.messages.friend_message import ADD_FRIEND_URL, SHARE_URL
+    from chatbot.templates.messages.friend_message import ADD_FRIEND_URL, SHARE_URL
 
     payload = event(kind="postback")
     payload["postback"] = {"data": encode("magic.share", "zh")}
@@ -267,15 +231,12 @@ def test_unfollow_is_only_counted(post, webhook_app):
     unfollow.pop("replyToken")
     assert post([unfollow]).status_code == 200
     assert counted(webhook_app) == {"unfollows": 1}
-    assert_nothing_stored_per_user(webhook_app)
 
 
 def test_failure_is_sanitized_and_next_event_still_runs(post, webhook_app):
-    webhook_app.state.identity_service.find_line_user.side_effect = [
-        RuntimeError("secret-value"),
-        TEST_USR,
-    ]
-    assert post([event(), event(event_id="event-2")]).status_code == 200
+    webhook_app.state.module_registry = AsyncMock()
+    webhook_app.state.module_registry.is_enabled.side_effect = RuntimeError("secret-value")
+    assert post([event(text="@公車"), event(event_id="event-2")]).status_code == 200
     assert webhook_app.state.messaging_api.reply_message.await_count == 2
     first = webhook_app.state.messaging_api.reply_message.call_args_list[0].args[0]
     assert first.reply_token == "reply-event-1"
@@ -292,7 +253,6 @@ def test_loading_failure_does_not_block_command(post, webhook_app):
 
 # -- app lifecycle --
 LIFECYCLE_ENVIRONMENT = {
-    "OPENAI_API_KEY": "test-key",
     "LINE_CHANNEL_ACCESS_TOKEN": "test-token",
     "LINE_CHANNEL_SECRET": "test-secret",
     "LIFF_ID": TEST_LIFF_ID,
@@ -301,64 +261,39 @@ LIFECYCLE_ENVIRONMENT = {
 
 @pytest.fixture
 def lifecycle_mocks():
-    """替換 Firestore client 與 AgentRunner，避免啟動時連到外部服務。"""
-    with (
-        patch("src.app.firestore.AsyncClient") as database,
-        patch("src.app.AgentRunner") as runner_cls,
-    ):
-        runner_cls.return_value.start = AsyncMock()
-        runner_cls.return_value.stop = AsyncMock()
-        yield database, runner_cls.return_value
+    """替換 Firestore client，避免啟動時連到外部服務。"""
+    with patch("chatbot.app.firestore.AsyncClient") as database:
+        yield database
 
 
-def test_memory_store_startup_skips_firestore_and_manages_runner(lifecycle_mocks):
-    database, runner = lifecycle_mocks
-    environment = {**LIFECYCLE_ENVIRONMENT, "CHAT_STORE": "memory"}
+def test_memory_store_startup_skips_firestore(lifecycle_mocks):
+    environment = {**LIFECYCLE_ENVIRONMENT, "BOT_STORE": "memory"}
     with patch.dict(os.environ, environment, clear=True):
         app = create_app()
         with TestClient(app) as client:
             assert client.get("/ping").json() == {"message": "pong"}
-            assert isinstance(app.state.store, MemoryChatStore)
-            assert isinstance(app.state.user_store, MemoryUserStore)
-            assert app.state.authenticators == {}  # 沒設定 Auth0：/api 一律 401
-            assert app.state.agent_runner is runner
-            runner.start.assert_awaited_once()
-            runner.stop.assert_not_awaited()
-        runner.stop.assert_awaited_once()
-    database.assert_not_called()
-
-
-def test_auth0_is_the_only_authenticator(lifecycle_mocks):
-    environment = {
-        **LIFECYCLE_ENVIRONMENT,
-        "CHAT_STORE": "memory",
-        "AUTH0_MANAGEMENT_DOMAIN": "tenant.example.test",
-        "AUTH0_M2M_CLIENT_ID": "readonlyClient",
-        "AUTH0_M2M_CLIENT_SECRET": "fake-secret",
-        "AUTH0_DOMAIN": "auth.example.test",
-        "AUTH0_AUDIENCE": "https://chat.example.test/api",
-        "AUTH0_CLIENT_ID": "chatClientId123",
-    }
-    with patch.dict(os.environ, environment, clear=True):
-        app = create_app()
-        with TestClient(app):
-            assert set(app.state.authenticators) == {"auth0"}
+            assert isinstance(app.state.module_registry, StaticModuleRegistry)
             assert isinstance(app.state.usage_stats, MemoryUsageStats)
+    lifecycle_mocks.assert_not_called()
 
 
 def test_firestore_store_startup_wires_and_closes_client(lifecycle_mocks):
-    database, _ = lifecycle_mocks
     environment = {
         **LIFECYCLE_ENVIRONMENT,
-        "CHAT_STORE": "firestore",
+        "BOT_STORE": "firestore",
         "GOOGLE_CLOUD_PROJECT": "demo-nthu-chatbot",
     }
     with patch.dict(os.environ, environment, clear=True):
         app = create_app()
         with TestClient(app):
-            database.assert_called_once_with(project="demo-nthu-chatbot", database="(default)")
-            assert app.state.store._db is database.return_value
-    database.return_value.close.assert_called_once()
+            lifecycle_mocks.assert_called_once_with(
+                project="demo-nthu-chatbot", database="(default)"
+            )
+            assert isinstance(app.state.module_registry, FirestoreModuleRegistry)
+            assert isinstance(app.state.usage_stats, FirestoreUsageStats)
+            assert app.state.module_registry._db is lifecycle_mocks.return_value
+            assert app.state.usage_stats._db is lifecycle_mocks.return_value
+    lifecycle_mocks.return_value.close.assert_called_once()
 
 
 def test_missing_configuration_fails_startup():
@@ -389,18 +324,20 @@ def test_rich_menu_missing_assets_does_not_call_line(tmp_path):
 def test_rich_menu_switch_postbacks_are_ignored_quietly(post, webhook_app, data):
     switch = event(kind="postback")
     switch["postback"] = {"data": data}
-    with patch("src.app.routes.callback.logger") as log:
+    with patch("chatbot.app.routes.callback.logger") as log:
         assert post([switch]).status_code == 200
     webhook_app.state.messaging_api.reply_message.assert_not_awaited()
     log.warning.assert_not_called()
 
 
 def test_unlinked_bilingual_transport_through_signed_webhook(post, webhook_app, monkeypatch):
-    from src.modules.bus.transport import tdx
+    from chatbot.utils import nthuapi
 
-    monkeypatch.setenv("TRANSPORT_ENABLED", "true")
-    monkeypatch.setattr(tdx, "bus_arrivals", AsyncMock(return_value=[]))
-    webhook_app.state.identity_service.find_line_user.return_value = None
+    async def get(path, **_kwargs):
+        assert path == "/transport/coaches"
+        return []
+
+    monkeypatch.setattr(nthuapi, "get", get)
 
     def tap(data):
         p = event(kind="postback")
@@ -467,9 +404,7 @@ def response_actions(node):
 def test_registered_features_round_trip_with_the_real_dispatcher(
     post, webhook_app, monkeypatch, lang
 ):
-    from src.infrastructure.transport.tdx import TransportUnavailable
-    from src.modules.bus import transport
-    from src.utils import nthuapi
+    from chatbot.utils import nthuapi
 
     building = "教學大樓 A&B = Food Court"
     place = "社團空間 Main Hall ＋ O’Neil_space_分館"
@@ -504,17 +439,19 @@ def test_registered_features_round_trip_with_the_real_dispatcher(
             return [{"title": "原始消息", "pubDate": "2026-10-04"}] * 11
         if path == "/buses/stops":
             return [{"name": "北校門口"}]
-        if path == "/buses/schedule":
+        if path in {
+            "/buses/schedule",
+            "/announcements",
+            "/transport/city-buses",
+            "/transport/youbike",
+        }:
             return []
-        if path == "/announcements":
-            return []
+        if path == "/transport/coaches":
+            raise ValueError("unavailable")
         raise AssertionError(path)
 
     monkeypatch.setattr(nthuapi, "get", get)
-    monkeypatch.setattr(transport.tdx, "bus_arrivals", AsyncMock(side_effect=TransportUnavailable))
-    monkeypatch.setenv("TRANSPORT_ENABLED", "true")
     monkeypatch.setenv("LIFF_ID", TEST_LIFF_ID)
-    webhook_app.state.identity_service.find_line_user.return_value = None
 
     def tap(payload):
         before = webhook_app.state.messaging_api.reply_message.await_count
@@ -649,7 +586,6 @@ def test_registered_features_round_trip_with_the_real_dispatcher(
     assert retry[0].text == (
         "This feature is temporarily unavailable." if lang == "en" else MODULE_DISABLED_MESSAGE
     )
-    assert_nothing_stored_per_user(webhook_app)
     webhook_app.state.messaging_api.get_rich_menu_id_of_user.assert_not_awaited()
 
 
@@ -700,8 +636,8 @@ async def test_concurrent_webhooks_and_events_keep_their_own_locale(webhook_app,
 
     from httpx import ASGITransport, AsyncClient
 
-    from src.core.locale import current_locale
-    from src.utils import nthuapi
+    from chatbot.core.locale import current_locale
+    from chatbot.utils import nthuapi
 
     both_started = asyncio.Event()
     observed = []
@@ -717,7 +653,6 @@ async def test_concurrent_webhooks_and_events_keep_their_own_locale(webhook_app,
 
     monkeypatch.setattr(nthuapi, "get", get)
     api = webhook_app.state.messaging_api
-    webhook_app.state.identity_service.find_line_user.return_value = None
 
     async def send(client, payloads):
         body = json.dumps({"destination": "bot", "events": payloads})
@@ -763,7 +698,7 @@ def test_rich_menu_lookup_is_bounded_and_falls_back_to_chinese(post, webhook_app
     async def slow(_user):
         await asyncio.sleep(20)
 
-    monkeypatch.setattr("src.app.routes.callback.MENU_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr("chatbot.app.routes.callback.MENU_TIMEOUT_SECONDS", 0.01)
     api = webhook_app.state.messaging_api
     api.get_rich_menu_id_of_user.side_effect = slow
     assert post([event(text=" "), event(text="help")]).status_code == 200
@@ -773,10 +708,7 @@ def test_rich_menu_lookup_is_bounded_and_falls_back_to_chinese(post, webhook_app
     api.get_rich_menu.assert_not_awaited()
 
 
-def test_plain_command_still_opens_transport_but_raw_postback_cannot_run_it(
-    post, webhook_app, monkeypatch
-):
-    monkeypatch.setenv("TRANSPORT_ENABLED", "true")
+def test_plain_command_still_opens_transport_but_raw_postback_cannot_run_it(post, webhook_app):
     assert post([postback_event("@公車"), event(text="@公車", event_id="text")]).status_code == 200
     (notice,) = replied_messages(webhook_app)
     assert "按鈕資料無效" in notice.text

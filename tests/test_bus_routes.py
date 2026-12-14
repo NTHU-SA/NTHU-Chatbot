@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from linebot.v3.messaging import FlexContainer
 
-from src.app.handlers.postbacks import encode
-from src.modules.bus import bus
-from templates.messages.bus_message import (
+from chatbot.app.handlers.postbacks import encode
+from chatbot.modules.bus import bus
+from chatbot.templates.messages.bus_message import (
     BUS_TYPE_NAMES,
     CARD_ROUTE_LABEL,
     UNKNOWN_LABEL,
@@ -24,7 +24,7 @@ from templates.messages.bus_message import (
     service_state,
     split_note,
 )
-from templates.messages.flex_theme import FLEX_THEME
+from chatbot.templates.messages.flex_theme import FLEX_THEME
 
 NOON = datetime(2026, 10, 23, 12, 0)  # 星期五
 FRIDAY = NOON
@@ -396,25 +396,24 @@ def test_real_departures_win_over_the_inferred_state():
 # ─────────────────────── 選單與選方向 ───────────────────────
 
 
-def test_menu_fits_five_options_on_one_card_without_scrolling():
+def test_menu_fits_four_transport_options_on_one_card_without_scrolling():
     bubble = bus_menu_bubble()
     buttons = [item for item in bubble["body"]["contents"] if "action" in item]
     assert [button["action"]["label"] for button in buttons] == [
-        "查校巴到站",
-        "校巴公告",
-        "校本部路線圖",
-        "南大專車路線圖",
-        "NTHUMods 公車查詢",
+        "校園公車",
+        "新竹市公車",
+        "豪泰客運 2011",
+        "YouBike",
     ]
     assert buttons[0]["backgroundColor"] == FLEX_THEME["colors"]["brand"]
     assert buttons[1]["backgroundColor"] == FLEX_THEME["colors"]["surface"]
-    assert buttons[-1]["contents"][0]["text"].endswith("↗")
-    assert bubble["header"]["contents"][1]["text"] == "想查什麼？"
-    assert buttons[-1]["action"]["type"] == "uri"
+    assert all("lang=zh" in button["action"]["data"] for button in buttons)
+    assert bubble["header"]["contents"][1]["text"] == "想搭哪一種車？"
+    assert "footer" not in bubble
 
 
 def test_unified_menu_and_direction_flow_are_bilingual():
-    bubble = bus_menu_bubble(expanded=True, lang="en")
+    bubble = bus_menu_bubble(lang="en")
     buttons = [item for item in bubble["body"]["contents"] if "action" in item]
     labels = [button["action"]["label"] for button in buttons]
     assert labels == ["Campus Shuttle", "Hsinchu City Bus", "Howtai 2011", "YouBike"]
@@ -773,8 +772,8 @@ def test_an_empty_named_day_says_there_are_no_buses_without_talking_about_today(
 
 
 async def test_invalid_schedule_is_logged_and_reported_by_command_handler():
-    from src.app.handlers.command_handler import command_handler
-    from src.app.handlers.command_handler import logger as command_logger
+    from chatbot.app.handlers.command_handler import command_handler
+    from chatbot.app.handlers.command_handler import logger as command_logger
 
     schedule = detailed_schedule()
     del schedule["arrive_time"]
@@ -824,11 +823,10 @@ async def test_announcements_come_from_the_bus_board_not_the_catch_all_one():
     "command",
     ["@公車/校巴", "@公車/校巴 day=weekday", "@公車/校巴 day=weekday direction=up"],
 )
-async def test_the_direction_card_always_offers_a_way_out(command, monkeypatch):
-    monkeypatch.setenv("TRANSPORT_ENABLED", "true")
+async def test_the_direction_card_always_offers_a_way_out(command):
     """從班表按「平日班表」會落回這張卡 —— 那條路徑上沒有人補 Quick Reply，
     使用者會卡在只有上山下山的畫面。"""
-    from src.app.handlers.command_handler import command_handler
+    from chatbot.app.handlers.command_handler import command_handler
 
     messages = await command_handler.process_message(command, "test")
     labels = [item.action.label for item in messages[-1].quick_reply.items]
@@ -837,11 +835,9 @@ async def test_the_direction_card_always_offers_a_way_out(command, monkeypatch):
     assert "校巴公告" in labels
 
 
-async def test_choosing_a_timetable_then_a_direction_keeps_the_timetable(monkeypatch):
+async def test_choosing_a_timetable_then_a_direction_keeps_the_timetable():
     """選了平日再選方向，班表設定不能丟 —— 否則回到今日班次。"""
-    from src.app.handlers.command_handler import command_handler
-
-    monkeypatch.setenv("TRANSPORT_ENABLED", "true")
+    from chatbot.app.handlers.command_handler import command_handler
 
     messages = await command_handler.process_message("@公車/校巴 day=weekday", "test")
     uphill = messages[-1].quick_reply.items[0].action.data

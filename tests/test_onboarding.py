@@ -5,11 +5,11 @@ from unittest.mock import AsyncMock, patch
 
 from linebot.v3.messaging import TextMessage
 
-from src.app.handlers.command_handler import command_handler
-from src.app.handlers.postbacks import decode, encode
-from src.modules import onboarding
-from src.modules.bus import bus
-from templates.messages import onboarding_message as quest
+from chatbot.app.handlers.command_handler import command_handler
+from chatbot.app.handlers.postbacks import decode, encode
+from chatbot.modules import onboarding
+from chatbot.modules.bus import bus
+from chatbot.templates.messages import onboarding_message as quest
 
 
 def pressed(data: str):
@@ -177,7 +177,7 @@ async def test_restart_command_resends_the_welcome():
 
 
 def test_onboarding_is_hidden_from_help():
-    from src.modules.help import HIDDEN_MODULES
+    from chatbot.modules.help import HIDDEN_MODULES
 
     assert "onboarding" in HIDDEN_MODULES
     assert onboarding  # 模組有被載入

@@ -1,0 +1,70 @@
+[project]
+name = "nthu-chat"
+version = "0.1.0"
+description = "國立清華大學學生會 AI 校園對話助理（chat.nthusa.tw）"
+readme = "README.md"
+requires-python = ">=3.15,<3.16"
+dependencies = [
+    "cachetools>=7.2,<9",
+    "fastapi>=0.142,<1",
+    "google-cloud-firestore>=2.34,<3",
+    "httpx>=0.28,<1",
+    "loguru>=0.7,<1",
+    "openai>=3.23,<4",
+    "openai-agents>=0.22,<1",
+    "pydantic>=2.14,<3",
+    "pyjwt[crypto]>=2.10,<3",
+    "python-dotenv>=1.2,<2",
+    "trafilatura>=2.0,<3",
+    "uvicorn>=0.54,<1",
+]
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.6,<5",
+    "ruff>=0.16,<1",
+]
+test = [
+    "pytest>=9.1,<10",
+    "pytest-asyncio>=1.4,<2",
+    "pytest-cov>=7.1,<8",
+]
+
+[tool.uv]
+# 這是應用程式不是套件：不建置、不安裝專案本身
+package = false
+default-groups = ["dev", "test"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# 專案不是安裝的套件（tool.uv.package = false）：讓 `uv run pytest` 也能 import src 與 tests
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# 測試卡住超過 2 分鐘時印出所有執行緒的 stack trace（CI 上排查用）
+faulthandler_timeout = 120
+markers = [
+    "firestore: 需要 Firestore emulator（FIRESTORE_EMULATOR_HOST）",
+]
+
+[tool.coverage.run]
+source = ["src"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+# 資訊處開發守則的預設門檻
+fail_under = 85
+
+[tool.ruff]
+target-version = "py315"
+line-length = 100
+extend-exclude = ["build", "frontend/vendor"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
+# B008：FastAPI 的 Depends() 慣用寫法
+ignore = ["B008"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src", "log", "scripts", "tests"]

@@ -1,3 +1,10 @@
+def test_root_returns_service_greeting(client):
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert response.json() == {"message": "Hi there, this is NTHU LINE Bot API"}
+
+
 def test_ping_get_returns_pong(client):
     response = client.get("/ping")
 

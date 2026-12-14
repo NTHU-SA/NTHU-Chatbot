@@ -4,18 +4,18 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from linebot.v3.messaging import CarouselColumn, FlexContainer, PostbackAction, URIAction
 
-from src.app.handlers.command_handler import CommandHandler
-from src.app.handlers.postbacks import button_action
-from templates.messages import help_message, open_web_chat, system_message
-from templates.messages.flex_theme import FLEX_THEME, bubble, button, carousel_message
-from templates.messages.friend_message import (
+from chatbot.app.handlers.command_handler import CommandHandler
+from chatbot.app.handlers.postbacks import button_action
+from chatbot.templates.messages import help_message, open_web_chat, system_message
+from chatbot.templates.messages.flex_theme import FLEX_THEME, bubble, button, carousel_message
+from chatbot.templates.messages.friend_message import (
     ADD_FRIEND_URL,
     QR_CODE_URL,
     SHARE_TEXT,
     SHARE_URL,
     friend_message,
 )
-from templates.messages.library_message import library_info_bubble, library_space_bubble
+from chatbot.templates.messages.library_message import library_info_bubble, library_space_bubble
 
 COLORS = FLEX_THEME["colors"]
 
@@ -89,8 +89,8 @@ def test_friend_links_use_supplied_account_and_percent_encoded_share_text():
 
 
 async def test_share_postback_and_command_resolve_to_same_card():
-    from src.app.handlers.command_handler import command_handler
-    from src.app.handlers.postbacks import decode
+    from chatbot.app.handlers.command_handler import command_handler
+    from chatbot.app.handlers.postbacks import decode
 
     expected = await command_handler.process_message("@神奇海螺/分享清華校園情報員", "user")
     menu = await command_handler.process_message("@神奇海螺", "user")
@@ -136,7 +136,7 @@ async def test_menu_splits_at_line_carousel_limit_and_deduplicates_aliases():
     def command(event):
         return []
 
-    command.__module__ = "src.modules.bus"
+    command.__module__ = "chatbot.modules.bus"
     for index in range(13):
         handler.add_command_with_menu(
             name=[f"command-{index}", f"alias-{index}"],
@@ -160,8 +160,8 @@ def test_library_cards_preserve_dynamic_data_and_zero():
 
 
 async def test_global_theme_changes_reach_all_builders_templates_and_cached_menus(monkeypatch):
+    from chatbot.app.handlers.command_handler import command_handler
     from scripts.build_flex_preview import build_samples
-    from src.app.handlers.command_handler import command_handler
 
     previous = await command_handler.auto_generate_default_menu("library")
     changed = copy.deepcopy(FLEX_THEME)
@@ -207,7 +207,6 @@ async def test_global_theme_changes_reach_all_builders_templates_and_cached_menu
                 }
                 menus = {
                     "transport",
-                    "bus-menu",
                     "city-stops",
                     "city-routes",
                     "timetable",

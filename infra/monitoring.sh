@@ -143,7 +143,7 @@ policies |= {
     ),
     "errors": policy(
         "application errors",
-        f"`{service}` 出現 ERROR 以上的 log（例如 `Chat stream failed`、`MCP connect failed`）。"
+        f"`{service}` 出現 ERROR 以上的 log（例如 `Webhook event failed`、`Reply failed`）。"
         "到 Logs Explorer 以 severity>=ERROR 篩選。",
         {
             "conditionThreshold": {

@@ -1,5 +1,6 @@
-# Format/lint checks, tests (including the Firestore emulator) and a container smoke test
-# for every PR, every push to main (staging) and every version tag (prod).
+# Pure LINE Bot CI: format/lint checks, tests (including the Firestore emulator), and a container
+# smoke test for every PR, every push to main (staging), and every version tag (prod).
+# No Firebase Hosting deployment here (the chat web app is deployed separately).
 # Third-party actions are pinned to commit SHAs; the comment shows the release tag.
 name: CI
 
@@ -48,7 +49,7 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Frontend tests (Node, no dependencies)
+      - name: Flex preview tests (Node, no dependencies)
         run: node --test tests/*.test.cjs
 
       - name: Test with Firestore emulator (coverage floor in pyproject.toml)
@@ -72,9 +73,9 @@ jobs:
       - name: Start container and wait for /ping
         run: |
           docker run -d --name app -p 8080:8080 \
-            -e CHAT_STORE=memory \
+            -e BOT_STORE=memory \
             -e LINE_CHANNEL_SECRET=ci -e LINE_CHANNEL_ACCESS_TOKEN=ci \
-            -e LIFF_ID=ci -e OPENAI_API_KEY=ci \
+            -e LIFF_ID=ci \
             nthu-chatbot:ci
           for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8080/ping | grep -q pong; then
@@ -84,80 +85,3 @@ jobs:
           done
           docker logs app
           exit 1
-
-  # Deploy the LIFF frontend to Firebase Hosting after tests pass on a push to main (staging)
-  # or a version tag vX.Y.Z (prod). Credentials come from Workload Identity Federation — no keys
-  # are stored; GCP only trusts this repository on the ref configured in infra/environments/*.conf.
-  # Skipped until the repo variables printed by infra/bootstrap.sh are set.
-  deploy-frontend:
-    # 前端與 API 一起變動：測試與容器 smoke test 都通過才部署
-    needs: [test, smoke]
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      TARGET: ${{ startsWith(github.ref, 'refs/tags/v') && 'prod' || 'staging' }}
-      WIF_PROVIDER: ${{ startsWith(github.ref, 'refs/tags/v') && vars.GCP_WIF_PROVIDER_PROD || vars.GCP_WIF_PROVIDER_STAGING }}
-      HOSTING_SA: ${{ startsWith(github.ref, 'refs/tags/v') && vars.GCP_HOSTING_SA_PROD || vars.GCP_HOSTING_SA_STAGING }}
-      # LINE 的 ID 不在 repo：從 repo variable 注入（公開值，不是 secret）
-      LIFF_ID: ${{ startsWith(github.ref, 'refs/tags/v') && vars.LIFF_ID_PROD || vars.LIFF_ID_STAGING }}
-      # Auth0 SPA 的 Client ID（公開值）；登入只有 Auth0，沒設定時 build_frontend.py 失敗、不部署
-      AUTH0_CLIENT_ID: ${{ startsWith(github.ref, 'refs/tags/v') && vars.AUTH0_CLIENT_ID_PROD || vars.AUTH0_CLIENT_ID_STAGING }}
-    steps:
-      - name: Check deployment is configured
-        id: configured
-        run: |
-          if [ -n "$WIF_PROVIDER" ] && [ -n "$HOSTING_SA" ] && [ -n "$LIFF_ID" ]; then
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::Frontend deploy for $TARGET is not configured yet (repo variables missing)."
-          fi
-
-      - if: steps.configured.outputs.ok == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # 版本 tag 要檢查是否在 main 上，需要完整歷史
-          fetch-depth: ${{ env.TARGET == 'prod' && '0' || '1' }}
-
-      # 與 cloudbuild.release.yaml 相同的檢查：tag 必須在 main 上，且等於 pyproject.toml 的 version
-      - if: steps.configured.outputs.ok == 'true' && env.TARGET == 'prod'
-        name: Check the release tag
-        run: |
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::${GITHUB_REF_NAME} 不在 main 上，不部署"
-            exit 1
-          fi
-          version="$(sed -nE 's/^version = "(.+)"$/\1/p' pyproject.toml)"
-          if [ "$GITHUB_REF_NAME" != "v${version}" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} 與 pyproject.toml 的 version（${version}）不符"
-            exit 1
-          fi
-
-      - if: steps.configured.outputs.ok == 'true'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.15"
-
-      - if: steps.configured.outputs.ok == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-
-      - if: steps.configured.outputs.ok == 'true'
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
-        with:
-          workload_identity_provider: ${{ env.WIF_PROVIDER }}
-          service_account: ${{ env.HOSTING_SA }}
-
-      - if: steps.configured.outputs.ok == 'true'
-        name: Build and deploy to Firebase Hosting
-        run: |
-          conf="infra/environments/${TARGET}.conf"
-          project="$(grep -E '^PROJECT_ID=' "$conf" | cut -d= -f2)"
-          python infra/build_frontend.py "$conf"
-          npx --yes firebase-tools@15.32.1 deploy --only hosting --non-interactive \
-            --project "$project" --config "build/frontend-${TARGET}/firebase.json"

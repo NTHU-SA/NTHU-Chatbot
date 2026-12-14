@@ -2,7 +2,7 @@ import json
 
 from loguru import logger
 
-from log import cloud_logging_line
+from chatbot.log import cloud_logging_line
 
 
 def capture(emit) -> dict:
@@ -18,10 +18,10 @@ def capture(emit) -> dict:
 
 def test_levels_map_to_cloud_logging_severity():
     assert capture(lambda: logger.info("啟動"))["severity"] == "INFO"
-    assert capture(lambda: logger.warning("LLM API error: 401"))["severity"] == "WARNING"
-    entry = capture(lambda: logger.error("Chat stream failed: {}", "TimeoutError"))
+    assert capture(lambda: logger.warning("LINE API error: 429"))["severity"] == "WARNING"
+    entry = capture(lambda: logger.error("Webhook event failed: {}", "TimeoutError"))
     assert entry["severity"] == "ERROR"
-    assert entry["message"] == "Chat stream failed: TimeoutError"
+    assert entry["message"] == "Webhook event failed: TimeoutError"
     assert entry["logging.googleapis.com/sourceLocation"]["file"].endswith("test_log")
 
 
